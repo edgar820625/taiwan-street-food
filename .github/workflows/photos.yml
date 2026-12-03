@@ -4,6 +4,11 @@ name: 料理圖片（維基）
 # 結果寫在 docs/data/wiki_photos.json，網站沒有食譜照片的料理會改用這張圖（標示作者與授權）。
 on:
   workflow_dispatch:
+    inputs:
+      redo:
+        description: 全部重找（不沿用上次結果）
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ jobs:
           python-version: "3.11"
       - run: pip install requests numpy
       - name: 找圖片
-        run: python -m tsfe wiki-images
+        run: python -m tsfe wiki-images ${{ inputs.redo && '--redo' || '' }}
       - name: 讓網站立即使用（只更新 dishes.json 的 photo 欄）
         run: |
           python - <<'PY'
@@ -31,7 +36,11 @@ jobs:
           d = pathlib.Path("docs/data")
           wiki = json.loads((d / "wiki_photos.json").read_text(encoding="utf-8"))
           dishes = json.loads((d / "dishes.json").read_text(encoding="utf-8"))
+          old = {v["url"] for v in wiki.values()}
           for x in dishes:
+              # 先清掉上次放的維基圖（可能已被判定不準），再依新結果補
+              if x.get("photo") and "wikimedia.org" in x["photo"]:
+                  x["photo"] = None
               if not x.get("photo") and x["id"] in wiki:
                   x["photo"] = wiki[x["id"]]["url"]
           (d / "dishes.json").write_text(json.dumps(dishes, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

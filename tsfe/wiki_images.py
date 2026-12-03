@@ -1,8 +1,9 @@
 """依料理清單到維基百科／維基共享資源找代表圖片（自由授權，會標示作者與授權）。
 
-順序：
-1. 中文維基百科條目的主圖（用料理名稱與別名找條目，會跟著重新導向）
-2. 找不到時，到維基共享資源搜尋圖片檔（只收 jpg/png，排除地圖、標誌、圖示）
+順序（寧可沒有圖，也不要放錯圖）：
+1. 維基共享資源搜尋，檔名裡直接出現料理名稱或別名的照片
+2. 中文維基百科條目的主圖，且條目名稱就是料理名稱或別名（不接受被導向到其他條目）
+只收 jpg/png，排除地圖、標誌、圖示。資料管線另外會用 CLIP 檢查維基圖片和食譜照片像不像，不像的會被拿掉。
 輸出 docs/data/wiki_photos.json：{料理編號: {url, page, file, author, license}}
 已經找過的料理會跳過，重跑只補缺的。
 
@@ -61,10 +62,11 @@ def page_image(s, titles: list[str]) -> tuple[str, str] | None:
     order = []
     norm_map = {n["from"]: n["to"] for n in data.get("query", {}).get("normalized", [])}
     redir = {r["from"]: r["to"] for r in data.get("query", {}).get("redirects", [])}
+    wanted = {_n(t) for t in titles}
     for t in titles:
         t2 = norm_map.get(t, t)
         t2 = redir.get(t2, t2)
-        if t2 in pages and t2 not in order:
+        if t2 in pages and t2 not in order and _n(t2) in wanted:   # 條目名稱必須就是料理名稱或別名
             order.append(t2)
     for t in order:
         img = pages[t].get("pageimage")
@@ -73,11 +75,17 @@ def page_image(s, titles: list[str]) -> tuple[str, str] | None:
     return None
 
 
-def commons_search(s, query: str) -> str | None:
-    data = _get(s, API_COMMONS, action="query", list="search", srsearch=f"{query} filetype:bitmap", srnamespace=6, srlimit=8)
+def _n(s: str) -> str:
+    return re.sub(r"\s+", "", s or "").replace("臺", "台").replace("_", "")
+
+
+def commons_search(s, query: str, must: list[str]) -> str | None:
+    """檔名必須包含 must 裡的某個名稱。"""
+    data = _get(s, API_COMMONS, action="query", list="search", srsearch=f'"{query}" filetype:bitmap', srnamespace=6, srlimit=20)
+    keys = [_n(m) for m in must if len(m) >= 2]
     for hit in data.get("query", {}).get("search", []):
         t = hit["title"]
-        if re.search(r"\.(jpe?g|png|webp)$", t, re.I) and not BAD.search(t):
+        if re.search(r"\.(jpe?g|png|webp)$", t, re.I) and not BAD.search(t) and any(k in _n(t) for k in keys):
             return t.removeprefix("File:")
     return None
 
@@ -95,9 +103,9 @@ def file_info(s, filename: str) -> dict | None:
             "license": _strip(meta.get("LicenseShortName", {}).get("value")) or "見檔案頁"}
 
 
-def fetch_all(limit: int | None = None) -> dict:
+def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
     s = _session()
-    found = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    found = {} if redo or not OUT.exists() else json.loads(OUT.read_text(encoding="utf-8"))
     with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
         dishes = list(csv.DictReader(f))[: limit or None]
     tried = 0
@@ -106,15 +114,16 @@ def fetch_all(limit: int | None = None) -> dict:
             continue
         tried += 1
         names = [d["name"]] + [a for a in d["aliases"].split("、") if a]
-        hit = page_image(s, names)
-        how = "zhwiki"
-        fname, page = (hit if hit else (None, None))
+        fname, page, how = None, None, "commons"
+        for q in names[:3]:
+            fname = commons_search(s, q, names)
+            if fname:
+                break
         if not fname:
-            for q in names[:2]:
-                fname = commons_search(s, q)
-                if fname:
-                    how = "commons"
-                    break
+            hit = page_image(s, names)
+            if hit:
+                fname, page = hit
+                how = "zhwiki"
         if not fname:
             continue
         info = file_info(s, fname)
