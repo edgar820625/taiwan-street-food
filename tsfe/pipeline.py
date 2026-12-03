@@ -119,6 +119,31 @@ def images(con, per_recipe: int = 1, **_):
     return {"photos": n}
 
 
+def wiki_photos_db(con, **_):
+    """把 wiki_photos.json 找到的維基圖片下載下來，加入照片表（沒有對應食譜），讓 CLIP 也能比對。"""
+    import requests
+    path = config.ROOT / "docs" / "data" / "wiki_photos.json"
+    if not path.exists():
+        return {"photos": 0}
+    n = 0
+    for dish_id, w in json.loads(path.read_text(encoding="utf-8")).items():
+        dest = config.IMG_DIR / dish_id / "wiki.jpg"
+        rel = str(dest.relative_to(config.ROOT))
+        if not dest.exists():
+            try:
+                r = requests.get(w["url"], timeout=30, headers={"User-Agent": config.USER_AGENT})
+                r.raise_for_status()
+            except Exception as e:
+                print("[wiki image]", w["url"], e)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(r.content)
+        if not con.execute("SELECT 1 FROM photo WHERE path=?", (rel,)).fetchone():
+            con.execute("INSERT INTO photo(dish_id, recipe_id, path, url) VALUES(?,?,?,?)", (dish_id, None, rel, w["url"]))
+            n += 1
+    return {"photos": n}
+
+
 def parse_recipes(con, **_):
     lx = load()
     n = 0
@@ -273,6 +298,6 @@ def embedding_build(con, model: str = config.DEFAULT_MODEL, **_):
 
 STEPS = {
     "load_seed": load_seed, "load_sources": load_sources, "map_ingredients": map_ingredients, "crawl": crawl,
-    "parse_recipes": parse_recipes, "images": images, "normalize": normalize, "filter_images": filter_images,
+    "parse_recipes": parse_recipes, "images": images, "wiki_photos_db": wiki_photos_db, "normalize": normalize, "filter_images": filter_images,
     "nutrition.compute": nutrition_compute, "dish_stats": dish_stats, "tag_dishes": tag_dishes, "embedding.build": embedding_build,
 }

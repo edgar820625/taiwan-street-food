@@ -45,11 +45,13 @@ def export() -> dict:
                 "fetched": (r["fetched_at"] or "")[:10], "ingredients": ings, "steps": steps, "methods": methods,
                 "kcal": n["kcal"] if n else None, "coverage": n["coverage"] if n else None})
 
+    wiki_path = out / "wiki_photos.json"
+    wiki = json.loads(wiki_path.read_text(encoding="utf-8")) if wiki_path.exists() else {}
     dishes = [{
         "id": d.id, "name": d.name, "category": d.category, "scope": d.scope, "region": d.region,
         "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "methods": d.methods,
         "main_method": d.main_method, "minutes": d.minutes, "servings": d.servings, "difficulty": d.difficulty,
-        "tags": d.tags, "nutrition": d.nutrition, "photo": first_photo.get(d.id), "n_recipes": len(recipes.get(d.id, [])),
+        "tags": d.tags, "nutrition": d.nutrition, "photo": first_photo.get(d.id) or (wiki.get(d.id) or {}).get("url"), "n_recipes": len(recipes.get(d.id, [])),
     } for d in e.dishes]
     lx = e.lx
     ingredients = {"alias": lx.alias, "parent": lx.parent, "group": lx.group,
@@ -70,7 +72,7 @@ def export() -> dict:
         q = np.clip(np.round(vec * 127), -127, 127).astype(np.int8)
         (out / "photo_vecs.bin").write_bytes(q.tobytes())
         dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32",
-                             "items": [{"dish": d, "url": urls.get(pid, (None, None))[0], "recipe": urls.get(pid, (None, None))[1]}
+                             "items": [{"dish": d, "url": urls.get(pid, (None, None))[0], "recipe": urls.get(pid, (None, None))[1] or (wiki.get(d) or {}).get("page")}
                                        for pid, d in zip(ids["photo_id"], ids["photo_dish"])]})
         n_photos = len(ids["photo_id"])
         rv = np.load(emb / "recipe_text.npy")
@@ -85,6 +87,7 @@ def export() -> dict:
             "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
+            "dishes_with_photo": sum(1 for d in dishes if d["photo"]),
             "visual": {"cap": config.VISUAL_SAME_CATEGORY_CAP, "margin": config.VISUAL_EXCLUDE_MARGIN, "image_mix": config.IMAGE_MIX}}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {k: meta[k] for k in ("from_db", "recipes", "dishes_with_recipes", "dishes_with_nutrition", "photos")}
+    return {k: meta[k] for k in ("from_db", "recipes", "dishes_with_recipes", "dishes_with_nutrition", "dishes_with_photo", "photos")}

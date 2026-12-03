@@ -71,6 +71,8 @@ jobs:
         run: |
           python -m tsfe run parse_recipes
           python -m tsfe run images
+          python -m tsfe wiki-images || echo "維基圖片查詢失敗，略過"
+          python -m tsfe run wiki_photos_db
           python -m tsfe run normalize
           python -m tsfe run filter_images
           python -m tsfe run nutrition.compute

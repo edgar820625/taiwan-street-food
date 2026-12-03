@@ -39,6 +39,8 @@ def main(argv=None):
     sub.add_parser("nutrition-download")
     sub.add_parser("nutrition-automap")
     sub.add_parser("report")
+    wi = sub.add_parser("wiki-images")
+    wi.add_argument("--limit", type=int)
     sv = sub.add_parser("serve")
     sv.add_argument("--port", type=int, default=7860)
     api = sub.add_parser("api")
@@ -80,6 +82,9 @@ def main(argv=None):
     elif a.cmd == "nutrition-automap":
         from .nutri_fetch import automap
         print(automap())
+    elif a.cmd == "wiki-images":
+        from .wiki_images import fetch_all
+        print(fetch_all(a.limit))
     elif a.cmd == "report":
         from .report import write
         print(write())

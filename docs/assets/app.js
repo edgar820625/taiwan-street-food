@@ -92,7 +92,10 @@
     const names = {};
     dishes.forEach((d) => { [d.name, ...d.aliases].forEach((n) => { if (!(n in names)) names[n] = d.id; }); d.coreSet = new Set(d.core); });
     const aliasKeys = Object.keys(ing.alias).sort((a, b) => b.length - a.length);
-    DATA = { dishes, byId: Object.fromEntries(dishes.map((d) => [d.id, d])), ing, meta, names, aliasKeys };
+    let wiki = {};
+    try { const r = await fetch('data/wiki_photos.json'); if (r.ok) wiki = await r.json(); } catch (e) { wiki = {}; }
+    dishes.forEach((d) => { if (!d.photo && wiki[d.id]) d.photo = wiki[d.id].url; });
+    DATA = { dishes, byId: Object.fromEntries(dishes.map((d) => [d.id, d])), ing, meta, names, aliasKeys, wiki };
     return DATA;
   };
 
@@ -373,6 +376,12 @@
     return r.json();
   };
   T.get = async (path) => { const r = await fetch(T.api() + path); if (!r.ok) throw new Error(r.status); return r.json(); };
+
+  /* 維基圖片的出處（自由授權需標示作者與授權） */
+  T.credit = (url) => {
+    const w = Object.values(DATA.wiki || {}).find((x) => x.url === url);
+    return w ? `<p class="muted" style="font-size:12px;margin:4px 0 0">圖片：<a href="${esc(w.file_page || w.page)}" target="_blank" rel="noopener">${esc(w.file)}</a> · ${esc(w.author)} · ${esc(w.license)}（維基共享資源）</p>` : '';
+  };
 
   /* ---------------- 結果卡片 ---------------- */
   T.tagList = (d, n = 4) => Object.values(d.tags || {}).flat().slice(0, n).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
