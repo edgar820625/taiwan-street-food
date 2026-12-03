@@ -100,9 +100,25 @@ def recipe_document(con: sqlite3.Connection, recipe_id: int) -> str:
     return f"{r['name']}。{r['title'] or ''}。食材：{'、'.join(ings)}。做法：{' '.join(steps)}"[:500]
 
 
+def _load_previous(out) -> tuple[dict, dict]:
+    """上次算好的向量：{食譜鍵: 向量}、{照片路徑: 向量}。鍵不存在（舊格式）就當作沒有。"""
+    try:
+        ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
+        t, p = np.load(out / "recipe_text.npy"), np.load(out / "photo.npy")
+        return (dict(zip(ids["recipe_key"], t)) if "recipe_key" in ids else {},
+                dict(zip(ids["photo_key"], p)) if "photo_key" in ids else {})
+    except Exception:
+        return {}, {}
+
+
 def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
-    enc = Encoder(key)
-    recipes = con.execute("SELECT id, dish_id FROM recipe ORDER BY id").fetchall()
+    """增量建立：食譜以「網址＋文件內容雜湊」、照片以檔案路徑為鍵，上次算過且沒變的直接沿用，
+    只計算新的或內容有變的（data/embeddings 由 workflow 的快取保存）。"""
+    import hashlib
+    out = config.EMB_DIR / key
+    out.mkdir(parents=True, exist_ok=True)
+    prev_t, prev_p = _load_previous(out)
+    recipes = con.execute("SELECT id, dish_id, url FROM recipe ORDER BY id").fetchall()
     photos = con.execute("SELECT id, dish_id, path FROM photo WHERE keep=1 ORDER BY id").fetchall()
     if key == "jina" and config.JINA_PHOTOS_PER_DISH:
         seen: dict[str, int] = {}
@@ -113,14 +129,31 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
                 keep.append(x)
         photos = keep
     docs = [recipe_document(con, r["id"]) for r in recipes]
-    t = enc.text(docs)
-    p = enc.image([str(config.ROOT / x["path"]) for x in photos]) if photos else np.zeros((0, t.shape[1]), np.float32)
-    out = config.EMB_DIR / key
-    out.mkdir(parents=True, exist_ok=True)
+    rkeys = [r["url"] + "#" + hashlib.sha1(d.encode()).hexdigest()[:12] for r, d in zip(recipes, docs)]
+    pkeys = [x["path"] for x in photos]
+    need_t = [i for i, k in enumerate(rkeys) if k not in prev_t]
+    need_p = [i for i, k in enumerate(pkeys) if k not in prev_p]
+    enc = Encoder(key) if (need_t or need_p) else None
+    new_t = enc.text([docs[i] for i in need_t]) if need_t else None
+    new_p = enc.image([str(config.ROOT / photos[i]["path"]) for i in need_p]) if need_p else None
+    dim = (new_t.shape[1] if new_t is not None else next(iter(prev_t.values())).shape[0] if prev_t else
+           new_p.shape[1] if new_p is not None else next(iter(prev_p.values())).shape[0])
+    t = np.zeros((len(rkeys), dim), np.float32)
+    for i, k in enumerate(rkeys):
+        if k in prev_t:
+            t[i] = prev_t[k]
+    for j, i in enumerate(need_t):
+        t[i] = new_t[j]
+    p = np.zeros((len(pkeys), dim), np.float32)
+    for i, k in enumerate(pkeys):
+        if k in prev_p:
+            p[i] = prev_p[k]
+    for j, i in enumerate(need_p):
+        p[i] = new_p[j]
     np.save(out / "recipe_text.npy", t)
     np.save(out / "photo.npy", p)
     (out / "ids.json").write_text(json.dumps({
-        "recipe_id": [r["id"] for r in recipes], "recipe_dish": [r["dish_id"] for r in recipes],
-        "photo_id": [x["id"] for x in photos], "photo_dish": [x["dish_id"] for x in photos],
+        "recipe_id": [r["id"] for r in recipes], "recipe_dish": [r["dish_id"] for r in recipes], "recipe_key": rkeys,
+        "photo_id": [x["id"] for x in photos], "photo_dish": [x["dish_id"] for x in photos], "photo_key": pkeys,
     }, ensure_ascii=False), encoding="utf-8")
-    return {"model": key, "recipes": len(recipes), "photos": len(photos), "dim": int(t.shape[1])}
+    return {"model": key, "recipes": len(rkeys), "photos": len(pkeys), "new_recipes": len(need_t), "new_photos": len(need_p), "dim": int(dim)}

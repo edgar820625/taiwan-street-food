@@ -101,27 +101,28 @@ jobs:
             .hf
           key: pipeline-${{ github.run_id }}
 
+      - name: 還原向量快取（已算過的照片與食譜直接沿用）
+        uses: actions/cache/restore@v4
+        with:
+          path: data/embeddings
+          key: emb-${{ github.run_id }}
+          restore-keys: emb-
+
       - name: 12 CLIP 向量（網站用 ViT-B/32）
         run: python -m tsfe run embedding.build --model clip
 
       # 注意：上面兩個快取的 path 清單要保持完全一致且不要更動，否則 GitHub 會把它當成不同的快取，前面爬好的資料就還原不回來
-      - name: 還原 jina 向量快取
-        uses: actions/cache/restore@v4
-        with:
-          path: data/embeddings/jina
-          key: jina-${{ github.run_id }}
-          restore-keys: jina-
 
       - name: 12 jina-clip-v2 向量
         if: env.WITH_JINA == 'true'
         run: python -m tsfe run embedding.build --model jina || echo "jina 向量失敗，略過"
 
-      - name: 儲存 jina 向量快取
-        if: env.WITH_JINA == 'true'
+      - name: 儲存向量快取
+        if: always()
         uses: actions/cache/save@v4
         with:
-          path: data/embeddings/jina
-          key: jina-${{ github.run_id }}
+          path: data/embeddings
+          key: emb-${{ github.run_id }}
 
       - name: 評估、報告、匯出網站資料
         run: |
