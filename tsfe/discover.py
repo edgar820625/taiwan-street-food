@@ -1,0 +1,205 @@
+"""每日找新料理，整理成 Pull Request 讓人審核（審核通過、Merge 後才會進正式清單）。
+
+流程：
+1. 候選來源：中文維基百科「臺灣小吃」「臺灣菜」等分類（含一層子分類）裡的條目
+2. 篩選：
+   - 不能跟清單裡的名稱、別名重複，也不能是現有料理的變形（例如「古早味滷肉飯」）
+   - 不能是食材、店家、地名或節慶
+   - Cookpad 至少搜得到 3 份食譜（遵守 robots.txt、限速）
+   - 以前提議過的不再提議（data/seed/discover_log.csv，刪掉那列就會重新提議）
+3. 自動補欄位：
+   - 主要食材：爬到的食譜裡，出現在一半以上食譜的食材（最多 5 種）
+   - 分類：先看名稱字尾（湯、麵、飯、粿…），否則沿用食材最接近的既有料理
+   - 地區：從維基條目摘要找縣市或族群名，找不到填「全台」
+   - 別名：維基的重新導向名稱
+4. 輸出 data/discover/proposal.json 與 PR 說明；由 workflow 開 PR。
+
+  python -m tsfe discover --max 5
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+from datetime import date
+
+from . import config
+from .crawl import SOURCES, Fetcher, crawl_source, search_links
+from .ingredients import parse_line
+from .lexicon import load, norm
+
+API = "https://zh.wikipedia.org/w/api.php"
+ROOT_CATEGORIES = ["Category:臺灣小吃", "Category:臺灣菜", "Category:臺灣甜品", "Category:臺灣飲料", "Category:客家菜", "Category:臺灣原住民飲食"]
+REJECT = re.compile(r"(店|館|餐廳|夜市|市場|公司|品牌|集團|節|祭|文化|列表|歷史|協會|街|老街|料理$|飲食$|菜系|產業|小吃$)")
+REGIONS = ["基隆", "台北", "新北", "桃園", "新竹", "苗栗", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
+           "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "原住民", "眷村"]
+SUFFIX_CATEGORY = [("羹", "羹湯類"), ("湯", "羹湯類"), ("粥", "粥類"), ("麵線", "麵食類"), ("麵", "麵食類"), ("米粉", "麵食類"),
+                   ("飯", "飯類"), ("粽", "飯類"), ("粿", "粿類"), ("糕", "糕餅類"), ("酥", "糕餅類"), ("餅", "煎餅包類"),
+                   ("包", "煎餅包類"), ("冰", "甜品冰品類"), ("茶", "飲品類"), ("汁", "飲品類"), ("鍋", "鍋物類"), ("爐", "鍋物類")]
+LOG = config.SEED_DIR / "discover_log.csv"
+OUT_DIR = config.DATA / "discover"
+
+
+def _api(s, **params):
+    params.update(format="json", formatversion=2)
+    r = s.get(API, params=params, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def wiki_candidates(s) -> dict[str, str]:
+    """{條目名稱: 來源分類}，含一層子分類。"""
+    out: dict[str, str] = {}
+    queue = [(c, 0) for c in ROOT_CATEGORIES]
+    seen = set()
+    while queue:
+        cat, depth = queue.pop(0)
+        if cat in seen:
+            continue
+        seen.add(cat)
+        cont = {}
+        while True:
+            try:
+                data = _api(s, action="query", list="categorymembers", cmtitle=cat, cmlimit=500, cmtype="page|subcat", variant="zh-tw", **cont)
+            except Exception as e:
+                print("[wiki]", cat, e)
+                break
+            for m in data.get("query", {}).get("categorymembers", []):
+                if m["ns"] == 14 and depth < 1:
+                    queue.append((m["title"], depth + 1))
+                elif m["ns"] == 0:
+                    out.setdefault(m["title"], cat)
+            if "continue" not in data:
+                break
+            cont = data["continue"]
+    return out
+
+
+def wiki_details(s, title: str) -> dict:
+    try:
+        data = _api(s, action="query", titles=title, prop="extracts|redirects|categories", exintro=1, explaintext=1,
+                    rdlimit=20, cllimit=50, variant="zh-tw", redirects=1)
+    except Exception:
+        return {}
+    p = (data.get("query", {}).get("pages") or [{}])[0]
+    return {"extract": p.get("extract", "")[:600], "aliases": [r["title"] for r in p.get("redirects", [])],
+            "categories": [c["title"] for c in p.get("categories", [])],
+            "url": "https://zh.wikipedia.org/wiki/" + title.replace(" ", "_")}
+
+
+def load_existing():
+    with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    names = set()
+    for r in rows:
+        names.add(norm(r["name"]))
+        names |= {norm(a) for a in r["aliases"].split("、") if a}
+    return rows, names
+
+
+def is_variant(name: str, existing: set[str]) -> bool:
+    n = norm(name)
+    return n in existing or any(len(e) >= 2 and e in n for e in existing)
+
+
+def logged() -> set[str]:
+    if not LOG.exists():
+        return set()
+    with open(LOG, encoding="utf-8") as f:
+        return {norm(r["name"]) for r in csv.DictReader(f)}
+
+
+def guess_category(name: str, core: list[str], rows: list[dict]) -> tuple[str, str]:
+    for suf, cat in SUFFIX_CATEGORY:
+        if norm(name).endswith(suf):
+            return cat, f"名稱字尾「{suf}」"
+    best, why = None, ""
+    cs = set(core)
+    for r in rows:
+        rs = set(r["ingredients"].split("、"))
+        j = len(cs & rs) / (len(cs | rs) or 1)
+        if best is None or j > best[0]:
+            best, why = (j, r["category"]), f"食材最接近「{r['name']}」"
+    return (best[1], why) if best and best[0] > 0 else ("台菜熱炒類", "無法判斷，預設")
+
+
+def discover(max_new: int = 5, max_check: int = 60) -> dict:
+    import requests
+    s = requests.Session()
+    s.headers["User-Agent"] = config.USER_AGENT
+    lx = load()
+    rows, existing = load_existing()
+    done = logged()
+    cands = wiki_candidates(s)
+    print(f"維基候選 {len(cands)} 個")
+    src = next(x for x in SOURCES if x.enabled)
+    f = Fetcher()
+    proposals, checked = [], 0
+    for title, cat in cands.items():
+        name = re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip()
+        n = norm(name)
+        if (len(n) < 2 or len(n) > 8 or not re.fullmatch(r"[一-鿿A-Za-z0-9]+", n) or REJECT.search(n)
+                or n in done or is_variant(n, existing) or lx.canon(n) == n):
+            continue
+        if checked >= max_check or len(proposals) >= max_new:
+            break
+        checked += 1
+        links = search_links(f, src, name, 6)
+        if len(links) < 3:
+            continue
+        recs = crawl_source(f, src, name, [], 6)
+        if len(recs) < 2:
+            continue
+        cnt: dict[str, int] = {}
+        for r in recs:
+            for ing in {p.name for p in (parse_line(x, lx) for x in r.ingredients) if p.name}:
+                cnt[ing] = cnt.get(ing, 0) + 1
+        core = [k for k, v in sorted(cnt.items(), key=lambda kv: -kv[1]) if v / len(recs) >= config.CORE_RATIO and k not in config.PANTRY][:5]
+        if not core:
+            continue
+        det = wiki_details(s, title)
+        region = next((r for r in REGIONS if r in norm(det.get("extract", ""))), "全台")
+        category, why = guess_category(name, core, rows)
+        aliases = [a for a in det.get("aliases", []) if not is_variant(a, existing) and norm(a) != n][:3]
+        proposals.append({"name": name, "category": category, "category_why": why, "ingredients": "、".join(core),
+                          "aliases": "、".join(aliases), "region": region, "scope": "台灣小吃", "wiki": det.get("url"),
+                          "source_category": cat, "recipes": len(links), "sample": [r.url for r in recs[:3]]})
+        existing.add(n)
+        print("提議：", name, category, core)
+    return {"candidates": len(cands), "checked": checked, "proposals": proposals}
+
+
+def write_proposal(result: dict) -> int:
+    """把提議寫進 dishes.csv（接在最後）、discover_log.csv，並產生 PR 說明。回傳新增數。"""
+    props = result["proposals"]
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if not props:
+        return 0
+    path = config.SEED_DIR / "dishes.csv"
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    last = max(int(r["id"][1:]) for r in rows)
+    with open(path, "a", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        for i, p in enumerate(props, 1):
+            p["id"] = f"D{last + i:03d}"
+            w.writerow([p["id"], p["name"], p["category"], p["ingredients"], p["aliases"], p["region"], p["scope"]])
+    new_log = not LOG.exists()
+    with open(LOG, "a", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        if new_log:
+            w.writerow(["date", "name", "id", "source"])
+        for p in props:
+            w.writerow([date.today().isoformat(), p["name"], p["id"], p["source_category"]])
+    lines = [f"排程每日找新料理：這次提議 {len(props)} 道（檢查了 {result['checked']} 個維基候選）。",
+             "", "**請確認下表的分類、地區、主要食材**。可以直接在這個 PR 的 Files changed 裡編輯 `data/seed/dishes.csv`；"
+             "不要的料理就刪掉那一列。按 Merge 後，隔天的資料管線就會爬它們的食譜並更新網站。",
+             "關閉這個 PR（不 Merge）也沒關係：這些料理已記錄在 `data/seed/discover_log.csv`，之後不會再被提議。", "",
+             "| 編號 | 名稱 | 分類（依據） | 主要食材 | 別名 | 地區 | Cookpad 食譜數 | 參考 |", "|---|---|---|---|---|---|---|---|"]
+    for p in props:
+        sample = " ".join(f"[{i + 1}]({u})" for i, u in enumerate(p["sample"]))
+        lines.append(f"| {p['id']} | {p['name']} | {p['category']}（{p['category_why']}） | {p['ingredients']} | {p['aliases'] or '—'} | "
+                     f"{p['region']} | {p['recipes']}+ | [維基]({p['wiki']}) {sample} |")
+    (OUT_DIR / "pr_body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (OUT_DIR / "proposal.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    return len(props)

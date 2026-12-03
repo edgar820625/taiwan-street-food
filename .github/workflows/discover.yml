@@ -1,0 +1,72 @@
+name: 找新料理
+
+# 每天台灣時間 02:47：從維基百科的台灣料理分類找清單裡還沒有的料理，確認 Cookpad 有食譜後，
+# 自動補上分類、主要食材、地區，開一個 Pull Request 讓人審核（每天最多 5 道）。
+# Merge 之後，03:17 的「資料管線」就會爬它們的食譜並更新網站。
+# 若上一個提議 PR 還沒處理，這次就先不提新的。
+on:
+  schedule:
+    - cron: "47 18 * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: 最多提議幾道
+        default: "5"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: discover
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: discover/new-dishes
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 上一個提議還沒處理就跳過
+        id: open
+        run: |
+          n=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          echo "open=$n" >> "$GITHUB_OUTPUT"
+          if [ "$n" != "0" ]; then echo "還有未處理的提議 PR，這次跳過。" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.open.outputs.open == '0'
+        with:
+          python-version: "3.11"
+
+      - name: 找候選並驗證
+        if: steps.open.outputs.open == '0'
+        run: |
+          pip install requests numpy
+          python -m tsfe discover --max "${{ inputs.max || '5' }}"
+
+      - name: 開 Pull Request
+        if: steps.open.outputs.open == '0'
+        run: |
+          if [ ! -f data/discover/pr_body.md ]; then echo "這次沒有找到合格的新料理。" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          # 1) 清單變更放在 PR 分支，等人審核
+          git stash push data/seed/discover_log.csv
+          git checkout -B "$BRANCH"
+          git add data/seed/dishes.csv
+          git commit -m "提議新增料理（$(date +%F)）"
+          git push -f origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "提議新增料理（$(date +%F)）" --body-file data/discover/pr_body.md
+          # 2) PR 開成功後，才把已提議的名稱記在 main，之後不再重複提議（PR 被關掉也一樣）
+          git checkout main
+          git stash pop
+          git add data/seed/discover_log.csv
+          git commit -m "找新料理：記錄已提議的料理"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          cat data/discover/pr_body.md >> "$GITHUB_STEP_SUMMARY"
