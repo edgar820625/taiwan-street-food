@@ -16,6 +16,26 @@ import numpy as np
 from . import config
 
 
+class Translator:
+    """中翻英（Helsinki-NLP/opus-mt-zh-en），直接用 seq2seq 模型，不依賴 transformers 的 pipeline 名稱。"""
+
+    def __init__(self, name: str = "Helsinki-NLP/opus-mt-zh-en"):
+        import torch
+        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+        self.torch = torch
+        self.tok = AutoTokenizer.from_pretrained(name)
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(name).eval()
+
+    def __call__(self, texts: list[str], batch: int = 16) -> list[str]:
+        out = []
+        with self.torch.no_grad():
+            for i in range(0, len(texts), batch):
+                enc = self.tok(texts[i:i + batch], return_tensors="pt", padding=True, truncation=True, max_length=256)
+                gen = self.model.generate(**enc, max_new_tokens=160, num_beams=2)
+                out += self.tok.batch_decode(gen, skip_special_tokens=True)
+        return out
+
+
 class Encoder:
     def __init__(self, key: str = config.DEFAULT_MODEL, device: str | None = None):
         import torch
@@ -39,9 +59,8 @@ class Encoder:
     def translate(self, texts: list[str]) -> list[str]:
         """CLIP 對照組：把中文查詢翻成英文（Helsinki-NLP/opus-mt-zh-en）。"""
         if self._translator is None:
-            from transformers import pipeline
-            self._translator = pipeline("translation", model="Helsinki-NLP/opus-mt-zh-en")
-        return [r["translation_text"] for r in self._translator(texts)]
+            self._translator = Translator()
+        return self._translator(texts)
 
     def text(self, texts: list[str], batch: int = 32) -> np.ndarray:
         if self.cfg["translate_query"]:

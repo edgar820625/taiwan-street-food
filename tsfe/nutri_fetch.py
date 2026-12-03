@@ -193,9 +193,8 @@ def automap() -> dict:
     translated = {}
     if need_en and usda:
         try:
-            from transformers import pipeline
-            tr = pipeline("translation", model="Helsinki-NLP/opus-mt-zh-en")
-            translated = {n: t["translation_text"] for n, t in zip(need_en, tr(need_en))}
+            from .embedding import Translator
+            translated = dict(zip(need_en, Translator()(need_en)))
         except Exception as e:
             print("[translate]", e)
     filled = {"tfda": 0, "usda": 0}
