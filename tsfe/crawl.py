@@ -35,7 +35,8 @@ class Source:
 
 
 SOURCES = [
-    Source("icook", "https://icook.tw", "https://icook.tw/search/{q}/", r'href="(/recipes/\d+)"'),
+    # 愛料理的 robots.txt 不允許爬 /search/，所以預設關閉（爬蟲本身也會檢查 robots.txt）
+    Source("icook", "https://icook.tw", "https://icook.tw/search/{q}/", r'href="(/recipes/\d+)"', enabled=False),
     Source("cookpad", "https://cookpad.com", "https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/{q}", r'href="(/tw/(?:%E9%A3%9F%E8%AD%9C|食譜)/\d+[^"?#]*)"'),
 ]
 

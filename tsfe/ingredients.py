@@ -25,11 +25,10 @@ DENSITY = {"油": 0.92, "沙拉油": 0.92, "麻油": 0.92, "醬油": 1.15, "米�
            "糖": 0.85, "鹽": 1.2, "地瓜粉": 0.6, "太白粉": 0.6, "麵粉": 0.55, "蜂蜜": 1.4}
 VAGUE = {"少許", "適量", "些許", "隨意", "依喜好", "酌量", "一點"}
 
-LINE_RE = re.compile(
-    r"^(?P<name>[^0-9０-９一二兩三四五六七八九十半]+?)\s*"
-    r"(?P<qty>[0-9０-９.\/~～\-一二兩三四五六七八九十半]+)?\s*"
-    r"(?P<unit>[A-Za-z.一-鿿]{0,4})?\s*$"
-)
+UNITS = sorted(set(VOLUME_ML) | set(WEIGHT_G) | PIECE_UNITS | {"匙", "包", "盒", "罐", "碗", "袋", "盤", "份", "瓶", "撮", "滴", "杯"}, key=len, reverse=True)
+_U = "|".join(re.escape(u) for u in UNITS)
+# 阿拉伯數字可以沒有單位（「雞蛋 2」）；中文數字一定要接單位，避免把「三杯」「九層塔」「五香粉」當成數量
+QTY_RE = re.compile(rf"(?P<num>\d+(?:\.\d+)?(?:\s*[/~～\-]\s*\d+(?:\.\d+)?)?)\s*(?P<u1>{_U})?|(?P<cn>[一二兩三四五六七八九十半]+)\s*(?P<u2>{_U})")
 
 
 @dataclass
@@ -74,8 +73,10 @@ def to_number(s: str | None) -> float | None:
 
 
 def to_grams(name: str | None, qty: float | None, unit: str | None) -> float | None:
-    if qty is None or not unit:
+    if qty is None:
         return None
+    if not unit:
+        return qty * PIECE_G[name] if name in PIECE_G else None
     if unit in WEIGHT_G:
         return qty * WEIGHT_G[unit]
     if unit in VOLUME_ML:
@@ -94,10 +95,12 @@ def parse_line(raw: str, lx: Lexicon) -> ParsedIngredient:
         if v in text:
             name_part = text.replace(v, "")
             return ParsedIngredient(raw, lx.canon(name_part), None, None, None, optional)
-    m = LINE_RE.match(text)
-    if not m:
-        return ParsedIngredient(raw, lx.canon(text), None, None, None, optional)
-    name = lx.canon(m["name"])
-    qty = to_number(m["qty"])
-    unit = (m["unit"] or None)
-    return ParsedIngredient(raw, name, qty, unit, to_grams(name, qty, unit), optional)
+    for m in QTY_RE.finditer(text):
+        name_part = text[:m.start()].strip(" :：.、-")
+        if not name_part:
+            continue
+        name = lx.canon(name_part)
+        qty = to_number(m["num"] or m["cn"])
+        unit = m["u1"] or m["u2"]
+        return ParsedIngredient(raw, name, qty, unit, to_grams(name, qty, unit), optional)
+    return ParsedIngredient(raw, lx.canon(text.strip(" :：.、-")), None, None, None, optional)

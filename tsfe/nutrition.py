@@ -24,6 +24,7 @@ from . import config
 TFDA_ITEMS = {"修正熱量": "kcal", "熱量": "kcal", "粗蛋白": "protein", "粗脂肪": "fat", "總碳水化合物": "carb"}
 USDA_IDS = {"1008": "kcal", "2047": "kcal", "1003": "protein", "1004": "fat", "1005": "carb"}
 INEDIBLE_WORDS = ("骨", "八角", "月桂葉", "香茅", "甘草", "當歸", "竹筒")
+ZERO_KCAL = {"水"}
 OIL_PER_100G = {"kcal": 884, "protein": 0, "fat": 100, "carb": 0}
 
 
@@ -96,6 +97,9 @@ def recipe_nutrition(items: list[tuple[str | None, float | None]], servings: flo
             continue
         g = grams * (config.INEDIBLE_FACTOR if name and any(w in name for w in INEDIBLE_WORDS) else 1)
         total_w += g
+        if name in ZERO_KCAL:
+            covered_w += g
+            continue
         if name in table:
             covered_w += g
             for k in acc:

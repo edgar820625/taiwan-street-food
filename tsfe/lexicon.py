@@ -78,6 +78,10 @@ class Lexicon:
 # 只拿來提味或熬湯的乾貨：查「海鮮」時不算數（但直接查「蝦米」仍找得到）
 GARNISH = {"蝦米", "柴魚", "小魚乾", "扁魚"}
 
+# 食譜常見寫法 → 標準名（補在同義詞表之外，避免動到 321 種的主表）
+EXTRA_ALIASES = {"鹽巴": "鹽", "細鹽": "鹽", "鰹魚粉": "柴魚", "砂糖": "糖", "冰糖粉": "冰糖", "醬油膏": "醬油膏", "蒜末": "蒜頭", "蒜泥": "蒜頭",
+                 "薑片": "薑", "薑絲": "薑", "薑末": "薑", "蔥花": "蔥", "蔥段": "蔥", "雞蛋液": "雞蛋", "蛋液": "雞蛋", "太白粉水": "太白粉"}
+
 GROUP_WORDS = {
     "海鮮": "海鮮水產", "海產": "海鮮水產", "水產": "海鮮水產",
     "肉": None, "肉類": None,
@@ -88,8 +92,12 @@ GROUP_WORDS = {
 def load(path: str | None = None) -> Lexicon:
     path = Path(path or config.SEED_DIR / "ingredients.csv")
     lx = Lexicon()
-    with open(path, encoding="utf-8") as f:
-        for r in csv.DictReader(f):
+    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    extra = Path(path).with_name("ingredients_extra.csv")
+    if extra.exists():
+        rows += list(csv.DictReader(open(extra, encoding="utf-8")))
+    if True:
+        for r in rows:
             name = norm(r["name"])
             lx.parent[name] = norm(r["parent"])
             lx.group[name] = r["group"]
@@ -100,6 +108,9 @@ def load(path: str | None = None) -> Lexicon:
                     lx.alias[s] = name
             lx.children.setdefault(norm(r["parent"]), set()).add(name)
             lx.children.setdefault(r["group"], set()).add(name)
+    for a, c in EXTRA_ALIASES.items():
+        if c in lx.parent:
+            lx.alias.setdefault(a, c)
     for word, grp in GROUP_WORDS.items():
         if grp:
             lx.children[word] = set(lx.children.get(grp, set())) - GARNISH

@@ -82,7 +82,9 @@ def crawl(con, limit: int | None = None, only: str | None = None, **_):
         if deadline and _t.time() > deadline:
             print("已到時間上限，下次執行會從這裡接著爬。")
             break
-        recs = crawl_dish(None, d["name"], split(d["aliases"]), config.CRAWL_MAX_RECIPES_PER_DISH // 2)
+        from .crawl import SOURCES
+        n_src = max(1, sum(1 for s in SOURCES if s.enabled))
+        recs = crawl_dish(None, d["name"], split(d["aliases"]), max(1, config.CRAWL_MAX_RECIPES_PER_DISH // n_src))
         out.write_text(json.dumps([r.__dict__ for r in recs], ensure_ascii=False, indent=1), encoding="utf-8")
         n += len(recs)
         print(f"{d['id']} {d['name']}: {len(recs)} 份食譜")
