@@ -18,7 +18,7 @@
     <form id="sform" class="searchbar" role="search">
       <label class="sr" for="q">用文字描述，或直接問一句話</label>
       <textarea id="q" rows="2" placeholder="例：我想找一道適合兩個人吃、含有海鮮，而且製作時間不超過 30 分鐘的台灣料理。"></textarea>
-      <label class="photo" id="photo-label" title="上傳料理照片（需連接 API）">
+      <label class="photo" id="photo-label" title="上傳料理照片">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
         <span id="photo-text">照片</span><input type="file" id="photo" accept="image/*" class="sr">
       </label>
@@ -102,7 +102,7 @@
     photo = e.target.files[0] || null;
     $('#photo-label').classList.toggle('has', !!photo);
     $('#photo-text').textContent = photo ? '已選照片' : '照片';
-    if (photo && !T.api()) alert('用照片搜尋需要連接後端 API（右上角「設定」）。目前只會用文字搜尋。');
+    if (photo && !T.api() && !T.hasPhotos()) alert('照片向量還沒建立（需先在 GitHub Actions 執行資料管線），目前只會用文字搜尋。');
   });
 
   const removed = new Set();
@@ -141,10 +141,17 @@
         return render(r);
       } catch (e) { console.warn('API 失敗，改用瀏覽器內檢索', e); }
     }
-    const res = T.search(text, extra(), 12);
+    let img = null;
+    if (photo && T.hasPhotos()) {
+      try {
+        const v = await T.embedImage(photo, (m) => { $('#main').innerHTML = `<p class="empty">${esc(m)}</p>`; });
+        img = await T.imageScores(v);
+      } catch (e) { console.warn(e); $('#main').innerHTML = '<p class="empty">照片分析失敗，改用文字搜尋。</p>'; }
+    }
+    const res = T.search(text, extra(), 12, img);
     if (removed.size) {
       const keep = res.parsed.conds.filter((c) => !removed.has(c.text));
-      const r2 = T.search('', [...keep, ...extra()], 12);
+      const r2 = T.search('', [...keep, ...extra()], 12, img);
       r2.parsed = res.parsed; return render(r2);
     }
     render(res);

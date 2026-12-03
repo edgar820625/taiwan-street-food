@@ -36,6 +36,9 @@ def main(argv=None):
     e = sub.add_parser("evaluate")
     e.add_argument("--models", default="jina,clip")
     sub.add_parser("export-web")
+    sub.add_parser("nutrition-download")
+    sub.add_parser("nutrition-automap")
+    sub.add_parser("report")
     sv = sub.add_parser("serve")
     sv.add_argument("--port", type=int, default=7860)
     api = sub.add_parser("api")
@@ -71,6 +74,15 @@ def main(argv=None):
     elif a.cmd == "export-web":
         from .export_web import export
         print(export())
+    elif a.cmd == "nutrition-download":
+        from .nutri_fetch import download
+        print(download())
+    elif a.cmd == "nutrition-automap":
+        from .nutri_fetch import automap
+        print(automap())
+    elif a.cmd == "report":
+        from .report import write
+        print(write())
     elif a.cmd == "serve":
         from .app import build_ui
         build_ui().launch(server_port=a.port)

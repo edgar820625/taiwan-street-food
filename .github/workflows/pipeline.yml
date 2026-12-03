@@ -1,0 +1,117 @@
+name: 資料管線
+
+# 在 GitHub 的雲端主機上跑完整資料管線：爬食譜 → 照片 → 營養 → 標註 → CLIP 向量 → 評估 → 更新網站資料。
+# 從 Actions 分頁手動執行。爬蟲會接續上次的進度（快取在 actions/cache），所以第一次沒爬完可以再按一次。
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 最多處理幾道料理（空白＝全部 480 道）
+        default: ""
+      crawl_minutes:
+        description: 這次最多爬幾分鐘（剩下的下次接著爬）
+        default: "150"
+      jina:
+        description: 也建立 jina-clip-v2 向量（較慢）
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      TSFE_CRAWL_MINUTES: ${{ inputs.crawl_minutes }}
+      HF_HOME: ${{ github.workspace }}/.hf
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安裝套件（CPU 版 PyTorch）
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: 還原快取（網頁、照片、營養原始檔、模型）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/images
+            data/nutrition/tfda.csv
+            data/nutrition/usda
+            .hf
+          key: pipeline-${{ github.run_id }}
+          restore-keys: pipeline-
+
+      - name: 1–3 載入種子資料、營養資料
+        run: |
+          python -m tsfe run load_seed
+          python -m tsfe nutrition-download || echo "營養資料下載失敗，略過"
+          python -m tsfe nutrition-automap || echo "自動對照失敗，略過"
+          python -m tsfe run load_sources
+          python -m tsfe run map_ingredients
+
+      - name: 4 爬食譜
+        run: python -m tsfe run crawl ${{ inputs.limit != '' && format('--limit {0}', inputs.limit) || '' }} || echo "爬蟲中斷，用已抓到的資料繼續"
+
+      - name: 5–11 解析、照片、營養、統計、標註
+        run: |
+          python -m tsfe run parse_recipes
+          python -m tsfe run images
+          python -m tsfe run normalize
+          python -m tsfe run filter_images
+          python -m tsfe run nutrition.compute
+          python -m tsfe run dish_stats
+          python -m tsfe run tag_dishes
+
+      - name: 儲存快取
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw
+            data/images
+            data/nutrition/tfda.csv
+            data/nutrition/usda
+            .hf
+          key: pipeline-${{ github.run_id }}
+
+      - name: 12 CLIP 向量（網站用 ViT-B/32）
+        run: python -m tsfe run embedding.build --model clip
+
+      - name: 12 jina-clip-v2 向量
+        if: inputs.jina
+        run: python -m tsfe run embedding.build --model jina || echo "jina 向量失敗，略過"
+
+      - name: 評估、報告、匯出網站資料
+        run: |
+          MODELS=clip
+          if [ -f data/embeddings/jina/ids.json ]; then MODELS=jina,clip; fi
+          python -m tsfe evaluate --models $MODELS || echo "評估失敗"
+          python -m tsfe report
+          python -m tsfe export-web
+          cat data/pipeline_report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 提交結果
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add docs/data data/nutrition/mapping.csv data/pipeline_report.md
+          git add -f data/eval/report.md 2>/dev/null || true
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -m "資料管線：更新網站資料與報告（run ${{ github.run_number }}）"
+          git pull --rebase origin main
+          git push

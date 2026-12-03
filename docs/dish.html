@@ -24,7 +24,12 @@
 
   let remote = null;
   if (T.api()) { try { remote = await T.get('/api/dish/' + id); } catch (e) { remote = null; } }
-  const photos = (remote && remote.photos || []).map((p) => T.api() + '/' + p);
+  let photos = (remote && remote.photos || []).map((p) => T.api() + '/' + p);
+  let local = [];
+  if (!remote && D.meta.from_db) {
+    try { local = (await fetch('data/recipes.json').then((r) => r.json()))[id] || []; } catch (e) { local = []; }
+    if (T.hasPhotos()) { const V = await T.loadVectors(); photos = V.photos.items.filter((x) => x.dish === id && x.url).map((x) => x.url).slice(0, 5); }
+  }
   const nut = (remote && remote.nutrition) || d.nutrition;
   const conf = nut ? (nut.confidence === '可信' ? 'ok' : 'ref') : 'none';
   const tagRows = Object.entries({ texture: '口感', flavor: '風味', aroma: '香氣', intensity: '' }).flatMap(([k, l]) => (d.tags[k] || []).map((t) => `<span class="tag">${l ? l + '：' : ''}${esc(t)}</span>`)).join('');
@@ -32,7 +37,10 @@
   // 食譜區
   let recipeHTML;
   const recipes = remote && remote.recipes || [];
-  if (recipes.length) {
+  if (!recipes.length && local.length) {
+    const tabs = local.map((r, i) => `<button type="button" class="chip" role="tab" data-i="${i}" aria-pressed="${i === 0}">${r.rep ? '代表食譜' : '食譜 ' + (i + 1)} · ${esc(r.source)}</button>`).join(' ');
+    recipeHTML = `<div class="tags" role="tablist" style="margin-bottom:22px" id="ltabs">${tabs}</div><div id="lbody"></div>`;
+  } else if (recipes.length) {
     const tabs = recipes.map((r, i) => `<button type="button" class="chip" role="tab" data-i="${i}" aria-pressed="${i === 0}">${i === 0 && r.is_representative ? '代表食譜' : '食譜 ' + (i + 1)} · ${esc(r.source)}</button>`).join(' ');
     recipeHTML = `<div class="tags" role="tablist" style="margin-bottom:22px" id="rtabs">${tabs}</div><div id="rbody"></div>`;
   } else {
@@ -58,7 +66,8 @@
     }
   }
 
-  const sims = T.similarByIngredients(d, 4);
+  const byPhoto = T.hasPhotos() ? await T.similarByPhoto(d, 4) : null;
+  const sims = byPhoto || T.similarByIngredients(d, 4);
   $('#main').innerHTML = `<a href="javascript:history.back()" style="font-weight:700;text-decoration:none;padding-top:24px;display:inline-block">← 回到搜尋結果</a>
     <div class="two" style="display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:start;border-bottom:1px solid var(--line);padding-bottom:32px">
       <div style="display:flex;flex-direction:column;gap:10px">${T.ph(0, '料理照片', '', photos[0] || '').replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"')}
@@ -78,9 +87,26 @@
       </div></div>
     <section aria-label="食譜"><div class="k" style="margin-bottom:10px">食譜</div>${recipeHTML}</section>
     <section class="box pink" aria-label="為什麼推薦這道"><h2 class="h"><span class="glow pink">為什麼</span>推薦這道</h2>${whyHTML}</section>
-    <section aria-label="相似料理" style="padding-bottom:40px"><h2 class="h">${T.api() ? '外觀相似的料理' : '食材相近的料理'}</h2>
-      <div class="grid4">${sims.map((x, i) => `<a class="card" href="dish.html?id=${x.id}">${T.ph(i + 1)}<span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></a>`).join('')}</div></section>`;
+    <section aria-label="相似料理" style="padding-bottom:40px"><h2 class="h">${byPhoto || T.api() ? '外觀相似的料理' : '食材相近的料理'}</h2>
+      <div class="grid4">${sims.map((x, i) => `<a class="card" href="dish.html?id=${x.id}">${T.ph(i + 1, '料理照片', '', (x.match && x.match.url) || x.photo || '')}<span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></a>`).join('')}</div></section>`;
 
+  if (!recipes.length && local.length) {
+    const showL = (i) => {
+      const r = local[i];
+      const heat = r.steps.map((s, k) => [s.heat, s.tool].filter(Boolean).length ? `<li><span class="n">${String(k + 1).padStart(2, '0')}</span><span class="muted">${esc([s.heat, s.tool].filter(Boolean).join(' · '))}${s.min ? ' · 約 ' + Math.round(s.min) + ' 分鐘' : ''}</span></li>` : '').join('');
+      $('#lbody').innerHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
+        <div><h2 class="h">食材與份量</h2><table class="ing"><tbody>${r.ingredients.map((x) => `<tr><td>${esc(x.name || '（未對應）')}</td><td class="muted" style="font-size:13px">原文：${esc(x.raw)}</td><td style="text-align:right">${x.g ? x.g + ' g' : '—'}</td></tr>`).join('')}</tbody></table>
+          <div class="muted" style="font-size:13px;margin-top:12px">份數 ${r.servings ?? '未標示'} 人份 · 製作時間約 ${r.minutes ? Math.round(r.minutes) : '—'} 分鐘${r.estimated ? '（估計）' : ''}${r.kcal ? ` · 這份食譜每人份約 ${Math.round(r.kcal)} kcal` : ''}</div></div>
+        <div><h2 class="h">做法摘要</h2>
+          <p style="margin-top:0">共 ${r.steps.length} 個步驟 · 製作方式：${esc((r.methods || []).join('、') || '—')}</p>
+          ${heat ? `<ol class="steps">${heat}</ol>` : ''}
+          <p style="margin-top:18px"><a href="${esc(r.url)}" target="_blank" rel="noopener">到原網站看完整步驟 →</a></p>
+          <p class="muted" style="font-size:13px;margin:18px 0 0;padding-top:12px;border-top:1px solid var(--line)">來源：${esc(r.source)} · ${esc(r.title || '')} · 作者 ${esc(r.author || '未標示')} · 抓取日期 ${esc(r.fetched)} · 步驟全文版權屬原作者，本站只列出份量與火候摘要</p></div></div>`;
+      document.querySelectorAll('#ltabs .chip').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === i)));
+    };
+    $('#ltabs').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) showL(+b.dataset.i); });
+    showL(0);
+  }
   if (recipes.length) {
     const show = (i) => {
       const r = recipes[i];

@@ -36,17 +36,30 @@
   let scope = '台灣小吃', file = null, preview = '';
   const card = (x, i) => `<a class="card" href="dish.html?id=${x.id}"><div class="grid2" style="gap:6px">${T.ph(0, '你的照片', '', preview)}${T.ph(i + 1, '最相似照片', '', x.photo || '')}</div>
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></div>
-      <ul class="why"><li>✓ ${x.score != null ? '外觀相似（' + x.score.toFixed(3) + '）' : '同類料理'}</li><li>✓ 共有主要食材：${esc((x.shared || []).join('、') || '—')}</li></ul></a>`;
+      <ul class="why"><li>✓ ${x.score != null ? '外觀相似（' + x.score.toFixed(3) + '）' : '食材相近'}</li><li>✓ 共有主要食材：${esc((x.shared || []).join('、') || '—')}</li></ul></a>`;
 
   function demo() {
     // 沒有 API：示範畫面用「肉圓」與食材相近的料理代替，並說明需要後端
-    $('#note').innerHTML = `<p class="notice warn" style="margin-bottom:24px">外觀相似需要 CLIP 模型比對照片，必須連接後端 API（右上角「設定」）。下面先用「肉圓」示範版面，清單是依核心食材相近程度排的，不是照片相似度。</p>`;
+    $('#note').innerHTML = T.hasPhotos()
+      ? `<p class="notice" style="margin-bottom:24px">上傳一張料理照片，網站會在你的瀏覽器裡用 CLIP 模型比對 ${D.meta.photos} 張食譜照片（照片不會上傳到任何伺服器）。下面先用「肉圓」示範，清單依核心食材相近程度排列。</p>`
+      : `<p class="notice warn" style="margin-bottom:24px">照片向量還沒建立（需先在 GitHub Actions 執行資料管線）。下面先用「肉圓」示範版面，清單是依核心食材相近程度排的，不是照片相似度。</p>`;
     const base = D.dishes.find((d) => d.name === '肉圓');
     $('#guess').textContent = base.name; $('#guess-link').href = 'dish.html?id=' + base.id; $('#guess-link').style.display = '';
     const sims = T.similarByIngredients(base, 6, scope === '台灣小吃').map((x) => ({ ...x, score: null, shared: x.core.filter((i) => base.core.includes(i)) }));
     $('#out').innerHTML = sims.map(card).join('');
   }
   async function run() {
+    if (file && T.hasPhotos() && !T.api()) {
+      try {
+        $('#note').innerHTML = '<p class="muted" id="st">準備中…</p>';
+        const v = await T.embedImage(file, (m) => { $('#note').innerHTML = `<p class="muted">${esc(m)}</p>`; });
+        const r = await T.visual(v, scope || null);
+        $('#note').innerHTML = r.excluded ? '' : '<p class="notice" style="margin-bottom:24px">第 1 名與第 2 名分數接近，未排除任何料理。</p>';
+        $('#guess').textContent = r.guess.name; $('#guess-link').href = 'dish.html?id=' + r.guess.id; $('#guess-link').style.display = '';
+        $('#out').innerHTML = r.results.map((x, i) => card({ ...x, photo: x.match && x.match.url }, i)).join('');
+      } catch (e) { console.warn(e); $('#note').innerHTML = '<p class="notice warn">照片分析失敗，請換一張照片再試。</p>'; }
+      return;
+    }
     if (!file || !T.api()) return demo();
     $('#note').innerHTML = '<p class="muted">比對中…</p>';
     try {

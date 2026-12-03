@@ -4,8 +4,8 @@
   2 load_sources       讀取 TFDA / USDA 原始檔與營養對照表
   3 map_ingredients    檢查種子食材都能對到標準名
   4 crawl              依料理名稱到食譜網站抓食譜（JSON-LD）
-  5 images             下載食譜照片
-  6 parse_recipes      原始食譜 → recipe / recipe_ingredient / recipe_step / recipe_method
+  5 parse_recipes      原始食譜 → recipe / recipe_ingredient / recipe_step / recipe_method
+  6 images             下載食譜照片（放在解析之後，照片才能連到食譜）
   7 normalize          食材對標準名、份量換克數、補估製作時間
   8 filter_images      去掉過小、過扁、重複的照片
   9 nutrition.compute  每份食譜與每道料理的營養
@@ -66,22 +66,28 @@ def map_ingredients(con, **_):
 
 
 def crawl(con, limit: int | None = None, only: str | None = None, **_):
-    from .crawl import Fetcher, crawl_dish
-    f = Fetcher()
+    from .crawl import crawl_dish
     raw_dir = config.RAW_DIR / "recipes"
     raw_dir.mkdir(parents=True, exist_ok=True)
     q = "SELECT id, name, aliases FROM dish" + (" WHERE id=?" if only else "") + " ORDER BY id"
     dishes = con.execute(q, (only,) if only else ()).fetchall()[: limit or None]
+    import os
+    import time as _t
+    deadline = _t.time() + float(os.environ.get("TSFE_CRAWL_MINUTES", "0")) * 60 if os.environ.get("TSFE_CRAWL_MINUTES") else None
     n = 0
     for d in dishes:
         out = raw_dir / f"{d['id']}.json"
         if out.exists():
             continue
-        recs = crawl_dish(f, d["name"], split(d["aliases"]), config.CRAWL_MAX_RECIPES_PER_DISH // 2)
+        if deadline and _t.time() > deadline:
+            print("已到時間上限，下次執行會從這裡接著爬。")
+            break
+        recs = crawl_dish(None, d["name"], split(d["aliases"]), config.CRAWL_MAX_RECIPES_PER_DISH // 2)
         out.write_text(json.dumps([r.__dict__ for r in recs], ensure_ascii=False, indent=1), encoding="utf-8")
         n += len(recs)
         print(f"{d['id']} {d['name']}: {len(recs)} 份食譜")
-    return {"dishes": len(dishes), "recipes": n}
+    done = len(list(raw_dir.glob("D*.json")))
+    return {"dishes_done": done, "dishes_total": len(dishes), "new_recipes": n}
 
 
 def images(con, per_recipe: int = 1, **_):
@@ -265,6 +271,6 @@ def embedding_build(con, model: str = config.DEFAULT_MODEL, **_):
 
 STEPS = {
     "load_seed": load_seed, "load_sources": load_sources, "map_ingredients": map_ingredients, "crawl": crawl,
-    "images": images, "parse_recipes": parse_recipes, "normalize": normalize, "filter_images": filter_images,
+    "parse_recipes": parse_recipes, "images": images, "normalize": normalize, "filter_images": filter_images,
     "nutrition.compute": nutrition_compute, "dish_stats": dish_stats, "tag_dishes": tag_dishes, "embedding.build": embedding_build,
 }

@@ -36,7 +36,7 @@ class Source:
 
 SOURCES = [
     Source("icook", "https://icook.tw", "https://icook.tw/search/{q}/", r'href="(/recipes/\d+)"'),
-    Source("cookpad", "https://cookpad.com", "https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/{q}", r'href="(/tw/%E9%A3%9F%E8%AD%9C/\d+[^"]*)"'),
+    Source("cookpad", "https://cookpad.com", "https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/{q}", r'href="(/tw/(?:%E9%A3%9F%E8%AD%9C|食譜)/\d+[^"?#]*)"'),
 ]
 
 
@@ -166,19 +166,30 @@ def search_links(f: Fetcher, src: Source, query: str, limit: int) -> list[str]:
     return out
 
 
-def crawl_dish(f: Fetcher, name: str, aliases: list[str], per_source: int) -> list[RawRecipe]:
-    got: list[RawRecipe] = []
-    for src in SOURCES:
-        if not src.enabled:
-            continue
-        links: list[str] = []
-        for q in [name] + aliases[:1]:
-            links += [u for u in search_links(f, src, q, per_source) if u not in links]
-            if len(links) >= per_source:
-                break
-        for u in links[:per_source]:
-            html = f.get(u)
-            r = parse_jsonld(html, src.key, u) if html else None
-            if r and r.ingredients:
-                got.append(r)
+def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int) -> list[RawRecipe]:
+    links: list[str] = []
+    for q in [name] + aliases[:1]:
+        links += [u for u in search_links(f, src, q, per_source) if u not in links]
+        if len(links) >= per_source:
+            break
+    got = []
+    for u in links[:per_source]:
+        html = f.get(u)
+        r = parse_jsonld(html, src.key, u) if html else None
+        if r and r.ingredients:
+            got.append(r)
     return got
+
+
+_fetchers: dict[str, Fetcher] = {}
+
+
+def crawl_dish(_f: Fetcher | None, name: str, aliases: list[str], per_source: int) -> list[RawRecipe]:
+    """各網站同時進行（每個網站各自限速），同一網站內仍依序請求。"""
+    from concurrent.futures import ThreadPoolExecutor
+    srcs = [s for s in SOURCES if s.enabled]
+    for s in srcs:
+        _fetchers.setdefault(s.key, Fetcher())
+    with ThreadPoolExecutor(len(srcs)) as ex:
+        parts = ex.map(lambda s: crawl_source(_fetchers[s.key], s, name, aliases, per_source), srcs)
+    return [r for p in parts for r in p]

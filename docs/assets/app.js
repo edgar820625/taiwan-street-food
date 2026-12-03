@@ -41,7 +41,7 @@
     return `<svg class="hero-art" viewBox="0 0 1440 380" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${g}</svg>`;
   };
   T.ph = (i, label = '料理照片', no = '', img = '') =>
-    `<div class="ph">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : T.icon(i)}<span>${img ? '' : esc(label)}</span>${no ? `<span class="no">${esc(no)}</span>` : ''}</div>`;
+    `<div class="ph">${T.icon(i)}${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${img ? '' : esc(label)}</span>${no ? `<span class="no">${esc(no)}</span>` : ''}</div>`;
 
   /* ---------------- 頁首、頁尾 ---------------- */
   T.chrome = (active) => {
@@ -214,12 +214,14 @@
     }
   };
 
-  T.search = (text, extra = [], topK = 12) => {
+  T.search = (text, extra = [], topK = 12, imgScores = null) => {
     const p = text ? T.parse(text) : { query: '', conds: [], ingredients: [], residual: '' };
+    if (!text && !extra.length && !imgScores) return { answer: '', parsed: p, relaxed: [], results: [] };
     const seenC = new Set();
     const conds = [...p.conds, ...extra].filter((c) => { const k = c.kind + JSON.stringify(c.value); if (seenC.has(k)) return false; seenC.add(k); return true; });
     const dishes = DATA.dishes;
-    const W = DATA.meta.weights.text;
+    const W = DATA.meta.weights[imgScores ? (text ? 'hybrid' : 'image') : 'text'];
+    const sImg = imgScores ? minmax(imgScores.map((x) => x.s)) : dishes.map(() => 0);
     const resid = T.cleanResidual(p.residual || '');
     const qb = bigrams(resid);
     const sText = minmax(dishes.map((d) => {
@@ -239,7 +241,7 @@
     let keep = keepOf();
     while (keep.filter(Boolean).length < 3 && hard.length) { const x = hard.pop(); relaxed.push(x.text); soft.push({ ...x, hard: false }); keep = keepOf(); }
     const pen = dishes.map((d) => soft.filter((c) => T.check(d, c) === false).length / (soft.length || 1));
-    const score = dishes.map((d, i) => W.text * sText[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
+    const score = dishes.map((d, i) => W.text * sText[i] + W.image * sImg[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
       + 0.15 * soft.filter((c) => T.check(d, c) === true && c.kind !== 'dish').length / (soft.length || 1) - 1e-5 * i);
     const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
     const results = order.map((i) => {
@@ -249,7 +251,8 @@
       if (ok.length) why.push('符合：' + ok.join('、'));
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
-      return { ...d, score: +score[i].toFixed(4), parts: { text: sText[i], image: 0, ingredient: sIng[i], penalty: pen[i] }, why, warn };
+      if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
+      return { ...d, score: +score[i].toFixed(4), parts: { text: sText[i], image: sImg[i], ingredient: sIng[i], penalty: pen[i] }, why, warn, match: imgScores ? imgScores[i].photo : null };
     });
     let answer = '找不到符合條件的料理，試著減少條件或換個說法。';
     if (results.length) {
@@ -284,7 +287,76 @@
     return { have: [...have].filter((x) => !pantry.has(x)), mapped, unknown, ready, almost };
   };
 
-  /* ---------------- 食材相似（沒有 API 時的替代） ---------------- */
+  /* ---------------- 瀏覽器內 CLIP（照片搜尋、外觀相似） ----------------
+   * 管線跑完後 docs/data 會有 photo_vecs.bin（每張食譜照片的 CLIP ViT-B/32 向量，int8）。
+   * 使用者上傳照片時，用 transformers.js 在瀏覽器裡算同一個模型的向量，與所有照片比對。
+   * 模型約 90 MB，只在第一次用照片時下載，之後瀏覽器會快取。 */
+  let VIS = null, CLIP = null;
+  T.hasPhotos = () => !!(DATA && DATA.meta.photos);
+  T.loadVectors = async () => {
+    if (VIS || !T.hasPhotos()) return VIS;
+    const [pj, pb, rj, rb] = await Promise.all([fetch('data/photos.json').then((r) => r.json()), fetch('data/photo_vecs.bin').then((r) => r.arrayBuffer()),
+      fetch('data/recipe_vecs.json').then((r) => r.json()), fetch('data/recipe_vecs.bin').then((r) => r.arrayBuffer())]);
+    VIS = { photos: pj, pv: new Int8Array(pb), recipes: rj, rv: new Int8Array(rb) };
+    return VIS;
+  };
+  T.embedImage = async (file, onStatus = () => {}) => {
+    if (!CLIP) {
+      onStatus('第一次使用，正在下載 CLIP 模型（約 90 MB）…');
+      const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+      const id = 'Xenova/clip-vit-base-patch32';
+      CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(id), model: await tf.CLIPVisionModelWithProjection.from_pretrained(id, { dtype: 'q8' }) };
+    }
+    onStatus('正在分析照片…');
+    const url = URL.createObjectURL(file);
+    const img = await CLIP.tf.RawImage.fromURL(url);
+    const { image_embeds } = await CLIP.model(await CLIP.proc(img));
+    const v = Array.from(image_embeds.data); const n = Math.hypot(...v) || 1;
+    return v.map((x) => x / n);
+  };
+  const dishMax = (vec, mat, dim, owners, scale) => {
+    const best = {};
+    for (let r = 0; r < owners.length; r++) {
+      let s = 0; const o = r * dim;
+      for (let k = 0; k < dim; k++) s += vec[k] * mat[o + k];
+      s /= scale;
+      const d = owners[r]; if (!(d in best) || s > best[d].s) best[d] = { s, r };
+    }
+    return best;
+  };
+  /* s_image = 0.8 × 照片對照片 + 0.2 × 照片對食譜文字（與 search.py 相同） */
+  T.imageScores = async (vec) => {
+    const V = await T.loadVectors(); if (!V) return null;
+    const [a, b] = DATA.meta.visual.image_mix;
+    const pp = dishMax(vec, V.pv, V.photos.dim, V.photos.items.map((x) => x.dish), V.photos.scale);
+    const pr = dishMax(vec, V.rv, V.recipes.dim, V.recipes.dish, V.recipes.scale);
+    return DATA.dishes.map((d) => ({ s: a * (pp[d.id]?.s ?? 0) + b * (pr[d.id]?.s ?? 0), photo: pp[d.id] ? V.photos.items[pp[d.id].r] : null }));
+  };
+  T.visual = async (vec, scope) => {
+    const sc = await T.imageScores(vec);
+    const order = sc.map((x, i) => i).sort((p, q) => sc[q].s - sc[p].s);
+    const [first, second] = order;
+    const guess = DATA.dishes[first], excl = sc[first].s - sc[second].s >= DATA.meta.visual.margin;
+    const per = {}, out = [];
+    for (const i of order) {
+      const d = DATA.dishes[i];
+      if (!sc[i].photo || (excl && i === first) || (scope && d.scope !== scope) || (per[d.category] || 0) >= DATA.meta.visual.cap) continue;
+      per[d.category] = (per[d.category] || 0) + 1;
+      out.push({ ...d, score: sc[i].s, match: sc[i].photo, shared: d.core.filter((x) => guess.core.includes(x) && !DATA.meta.pantry.includes(x)) });
+      if (out.length >= 6) break;
+    }
+    return { guess, score: sc[first].s, excluded: excl, results: out };
+  };
+
+  T.similarByPhoto = async (d, k = 4) => {
+    const V = await T.loadVectors(); if (!V) return null;
+    const idx = V.photos.items.findIndex((x) => x.dish === d.id); if (idx < 0) return null;
+    const dim = V.photos.dim, vec = Array.from(V.pv.subarray(idx * dim, (idx + 1) * dim), (x) => x / V.photos.scale);
+    const r = await T.visual(vec, d.scope);
+    return r.results.filter((x) => x.id !== d.id).slice(0, k);
+  };
+
+  /* ---------------- 食材相似（沒有照片向量時的替代） ---------------- */
   T.similarByIngredients = (d, k = 4, sameScope = true) => {
     const a = new Set(d.core);
     return DATA.dishes.filter((x) => x.id !== d.id && (!sameScope || x.scope === d.scope))

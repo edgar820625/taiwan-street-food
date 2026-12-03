@@ -42,7 +42,7 @@ def load_tfda(con: sqlite3.Connection, path: Path) -> int:
             key = TFDA_ITEMS.get(item)
             if not key:
                 continue
-            code = r.get("整合編碼") or r.get("食品分類") or r.get("樣品名稱")
+            code = r.get("整合編號") or r.get("整合編碼") or r.get("樣品名稱")
             d = rows.setdefault(code, {"name": r.get("樣品名稱", "")})
             if key == "kcal" and item == "熱量" and "kcal" in d:
                 continue  # 優先用修正熱量

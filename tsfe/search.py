@@ -139,9 +139,10 @@ class Engine:
         for r in con.execute("SELECT * FROM dish"):
             stats = con.execute("SELECT name, is_core FROM dish_ingredient_stat WHERE dish_id=? ORDER BY ratio DESC", (r["id"],)).fetchall()
             ings = [s["name"] for s in stats] or split(r["seed_ingredients"])
-            core = {s["name"] for s in stats if s["is_core"]} or set(split(r["seed_ingredients"]))
+            core = {s["name"] for s in stats if s["is_core"]} or {
+                i for i in split(r["seed_ingredients"]) if i not in config.PANTRY and self.lx.group.get(i) != "調味料"}
             methods = [m[0] for m in con.execute(
-                "SELECT method, count(*) c FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=? GROUP BY method ORDER BY c DESC", (r["id"],))]
+                "SELECT method, count(*) c FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=? GROUP BY method ORDER BY c DESC", (r["id"],))] or guess_methods(r["name"])
             tags: dict[str, list[str]] = {}
             for t in con.execute("SELECT kind, tag FROM dish_tag WHERE dish_id=?", (r["id"],)):
                 tags.setdefault(t["kind"], []).append(t["tag"])

@@ -93,5 +93,17 @@
    "penalty": 0.3
   }
  },
- "from_db": false
+ "from_db": false,
+ "photos": 0,
+ "dishes_with_recipes": 0,
+ "recipes": 0,
+ "dishes_with_nutrition": 0,
+ "visual": {
+  "cap": 4,
+  "margin": 0.05,
+  "image_mix": [
+   0.8,
+   0.2
+  ]
+ }
 }
