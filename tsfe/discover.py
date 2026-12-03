@@ -34,6 +34,7 @@ from .lexicon import load, norm
 API = "https://zh.wikipedia.org/w/api.php"
 CATEGORY_SEARCH = ["臺灣 小吃", "臺灣 菜餚", "台灣 料理", "臺灣 飲食", "臺灣 甜品", "臺灣 飲料", "臺灣 糕點", "客家 菜", "原住民 飲食"]
 CATEGORY_OK = re.compile(r"(臺灣|台灣|客家|原住民|閩南).*(小吃|菜|料理|飲食|食品|甜|點心|糕|餅|飲料|茶|湯|麵|飯)")
+CATEGORY_BAD = re.compile(r"(業|公司|品牌|店|事件|文化|史|酒精)")   # 食品業、飲料公司、手搖茶品牌、食安事件…
 LINK_PAGES = ["臺灣小吃", "臺灣菜", "台灣夜市", "辦桌", "客家菜"]
 REJECT = re.compile(r"(店|館|餐廳|夜市|市場|公司|品牌|集團|節|祭|文化|列表|歷史|協會|街|老街|料理$|飲食$|菜系|產業|小吃$|^.{1,2}菜$)")
 REGIONS = ["基隆", "台北", "新北", "桃園", "新竹", "苗栗", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
@@ -71,7 +72,7 @@ def find_categories(s) -> list[str]:
             continue
         for h in data.get("query", {}).get("search", []):
             t = h["title"]
-            if CATEGORY_OK.search(to_tw(t)) and t not in cats:
+            if CATEGORY_OK.search(to_tw(t)) and not CATEGORY_BAD.search(to_tw(t)) and t not in cats:
                 cats.append(t)
     print("找到分類：", "、".join(cats))
     return cats
@@ -95,7 +96,7 @@ def wiki_candidates(s) -> dict[str, str]:
                 print("[wiki]", cat, e)
                 break
             for m in data.get("query", {}).get("categorymembers", []):
-                if m["ns"] == 14 and depth < 1 and CATEGORY_OK.search(to_tw(m["title"])):
+                if m["ns"] == 14 and depth < 1 and CATEGORY_OK.search(to_tw(m["title"])) and not CATEGORY_BAD.search(to_tw(m["title"])):
                     queue.append((m["title"], depth + 1))
                 elif m["ns"] == 0:
                     out.setdefault(m["title"], to_tw(cat))
@@ -148,7 +149,13 @@ def logged() -> set[str]:
         return {norm(r["name"]) for r in csv.DictReader(f)}
 
 
+METHOD_CATEGORY = [("炸", "炸物類"), ("酥", "炸物類"), ("炒", "台菜熱炒類"), ("滷", "滷味小菜類"), ("烤", "滷味小菜類"), ("涼拌", "滷味小菜類")]
+
+
 def guess_category(name: str, core: list[str], rows: list[dict]) -> tuple[str, str]:
+    for w, cat in METHOD_CATEGORY:
+        if norm(name).startswith(w):
+            return cat, f"名稱開頭「{w}」"
     for suf, cat in SUFFIX_CATEGORY:
         if norm(name).endswith(suf):
             return cat, f"名稱字尾「{suf}」"

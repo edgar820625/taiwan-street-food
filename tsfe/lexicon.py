@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import config
 
-VARIANTS = str.maketrans({"臺": "台", "葱": "蔥", "麪": "麵", "麫": "麵", "鷄": "雞"})
+VARIANTS = str.maketrans({"臺": "台", "葱": "蔥", "麪": "麵", "麫": "麵", "鷄": "雞", "蝨": "虱"})
 FULL2HALF = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)} | {"　": " "})
 
 
