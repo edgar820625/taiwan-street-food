@@ -94,10 +94,11 @@
   }
  },
  "from_db": true,
- "photos": 109,
- "dishes_with_recipes": 29,
- "recipes": 109,
- "dishes_with_nutrition": 28,
+ "photos": 688,
+ "dishes_with_recipes": 88,
+ "recipes": 500,
+ "dishes_with_nutrition": 88,
+ "dishes_with_photo": 302,
  "visual": {
   "cap": 4,
   "margin": 0.05,
@@ -105,6 +106,5 @@
    0.8,
    0.2
   ]
- },
- "dishes_with_photo": 279
+ }
 }

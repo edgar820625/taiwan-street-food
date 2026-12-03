@@ -1,32 +1,32 @@
 ingredient,source,ref,matched,how
 麵粉,tfda,A0320301,中筋麵粉,auto
 雞蛋,tfda,K0100101,雞蛋(白殼),auto
-豬肉,usda,167811,"pork, fresh, backfat, raw",auto:pork fresh raw
+豬肉,usda,168230,"pork, fresh, loin, whole, separable lean only, raw",auto:pork fresh loin raw
 糖,usda,169655,"sugars, granulated",auto:sugars granulated
-醬油,tfda,P0700301,黑豆醬油,auto
+醬油,tfda,P0700101,醬油,auto
 地瓜粉,tfda,B0420101,甘藷粉,auto
 薑,tfda,E1900101,嫩薑,auto
 蔥,tfda,E2300101,青蔥(有機),auto
-白米,tfda,A0500202,稉米(台南11號),auto
+白米,tfda,A0550601,白飯,auto
 糯米,tfda,A0500401,秈型糯米(台中糯70號),auto
 蒜頭,tfda,E2100101,大蒜,auto
 麵條,tfda,R2000901,拉麵,auto
 豬絞肉,tfda,I0310401,豬絞肉(70%瘦肉率),auto
-香菇,tfda,G0810101,乾香菇,auto
+香菇,tfda,G0800102,香菇(小),auto
 蝦仁,usda,175179,"crustaceans, shrimp, raw",auto:shrimp raw
 雞肉,tfda,I0400201,肉雞,auto
-高麗菜,tfda,E3000104,甘藍(圓球形)(2021年取樣),auto
-牛奶,tfda,L0124401,中脂調味乳(鈣強化),auto
+高麗菜,tfda,E3000103,甘藍(圓球形),auto
+牛奶,tfda,L0110101,高脂強化鮮乳(鈣強化),auto
 豬油,tfda,M0200101,豬油,auto
-花生,tfda,R7101401,蛋酥花生仁,auto
+花生,tfda,C1700301,黑金剛花生(生),auto
 辣椒,tfda,E7500503,糯米椒,auto
 芹菜,tfda,E3700202,芹菜,auto
 豬五花肉,usda,167812,"pork, fresh, belly, raw",auto:pork belly raw
 蝦米,tfda,J2300201,蝦米,auto
-在來米,tfda,A0500103,秈米(台中秈10號)(2024年取樣),auto
-大白菜,tfda,E3200602,小白菜(土植)(3月取樣),auto
+在來米,tfda,A0500101,秈米(台中在來2號),auto
+大白菜,tfda,E3300102,迷你竹筍白菜,auto
 黑糖,tfda,N0100401,黑砂糖,auto
-米酒,usda,169726,"wild rice, raw",auto:rice wine
+米酒,usda,167723,"alcoholic beverage, rice (sake)",auto:alcoholic beverage rice sake
 竹筍,tfda,E1500101,綠竹筍,auto
 紅豆,tfda,H0405101,紅豆,auto
 魚漿,tfda,J0600701,魚漿(旗魚),auto
@@ -36,40 +36,40 @@ ingredient,source,ref,matched,how
 韭菜,usda,169994,"chives, raw",auto:chives raw
 紅蔥頭,tfda,E2500101,紅蔥頭,auto
 芝麻,tfda,C1605101,白芝麻(生),auto
-芋頭,tfda,B0500301,檳榔心芋,auto
+芋頭,tfda,B0500101,芋頭,auto
 番茄,tfda,E7400302,黑柿番茄,auto
 豆芽菜,tfda,E7700701,綠豆芽,auto
 九層塔,tfda,E2700101,九層塔,auto
 起司,tfda,L0500301,刨絲乾酪,auto
 地瓜,tfda,B0400401,紅肉甘藷,auto
-麻油,usda,171016,"oil, sesame, salad or cooking",auto:oil sesame
+麻油,tfda,P0900201,香油,auto
 麥芽糖,tfda,N0200101,麥芽糖,auto
-豆腐,tfda,R4700902,傳統豆腐(2022年取樣),auto
+豆腐,tfda,R4701301,雞蛋豆腐,auto
 米粉,tfda,R1100301,細米粉,auto
-胡椒鹽,usda,169394,"pepper, banana, raw",auto:Pepper salt.
+胡椒鹽,,,,
 花椒,tfda,P0102201,花椒粒,auto
-奶油,tfda,M0100201,牛油(精煉),auto
+奶油,tfda,M0900301,奶油(液態),auto
 花生粉,tfda,C1720101,花生粉,auto
 牡蠣,tfda,J3100202,帶殼真牡蠣(生蠔),auto
-白蘿蔔,tfda,E0400102,白蘿蔔(長形),auto
+白蘿蔔,tfda,E0400101,白蘿蔔,auto
 紅蘿蔔,tfda,E0200201,黃胡蘿蔔,auto
 美乃滋,tfda,P1100101,沙拉醬,auto
 烏醋,tfda,P0600701,烏醋,auto
 豬排骨,tfda,I0321501,豬軟骨,auto
 火腿,tfda,R5100401,切片火腿(雞肉),auto
 檸檬,tfda,D3800101,檸檬,auto
-柴魚,tfda,P0400401,鰹魚粉,auto
+柴魚,tfda,J0414001,正鰹,auto
 紅茶,tfda,O0700701,紅茶(蘋果),auto
 菜脯,tfda,E0420101,蘿蔔乾,auto
 冰,,,,
 吐司,usda,167532,"bread, white wheat",auto:bread white
 魷魚,usda,174223,"mollusks, squid, mixed species, raw",auto:squid raw
-牛肉,usda,168608,"beef, grass-fed, ground, raw",auto:beef raw
-牛腱,tfda,I0108302,牛後腿腱子心(2022年取樣),auto
+牛肉,usda,170809,"beef, chuck for stew, separable lean and fat, select, raw",auto:beef chuck raw
+牛腱,tfda,I0108301,牛後腿腱子心,auto
 鴨肉,tfda,I0504101,鴨腿,auto
 沙茶醬,tfda,P1001701,沙茶醬,auto
 油蔥酥,tfda,P0200601,油蔥酥,auto
-豆瓣醬,tfda,P1004201,辣豆瓣醬,auto
+豆瓣醬,tfda,P1004101,豆瓣醬,auto
 鹽,usda,173468,"salt, table",auto:salt table
 豆乾,usda,172475,"tofu, raw, firm, prepared with calcium sulfate",auto:tofu firm
 冬粉,tfda,R4600201,冬粉,auto
@@ -80,16 +80,16 @@ ingredient,source,ref,matched,how
 綠茶,tfda,O0701401,綠茶,auto
 小白菜,tfda,E3200602,小白菜(土植)(3月取樣),auto
 醬油膏,tfda,P0700701,醬油膏,auto
-豬肝,tfda,R5101301,膽肝,auto
+豬肝,tfda,I0320801,豬肝,auto
 油麵,tfda,R2000201,油麵條,auto
 五香粉,tfda,P0100401,五香粉,auto
 油條,tfda,R3000101,油條,auto
-蛤蜊,tfda,J3100901,大文蛤,auto
+蛤蜊,tfda,J3101001,文蛤,auto
 花枝,tfda,J3500102,真烏賊(小),auto
 虱目魚,tfda,J0401004,虱目魚(9月),auto
 雞腿,tfda,I0404302,棒棒腿(肉雞),auto
-馬鈴薯,tfda,B0700101,紅馬鈴薯(粉紅珍珠馬鈴薯),auto
-生菜,tfda,E5300202,本島萵苣(土植)(3月取樣),auto
+馬鈴薯,tfda,B0700201,馬鈴薯,auto
+生菜,tfda,E5300101,奶油萵苣(日本種),auto
 香菜,tfda,E4000101,芫荽,auto
 芝麻醬,tfda,P1000901,麻醬,auto
 韓式辣椒醬,,,,
@@ -101,25 +101,25 @@ ingredient,source,ref,matched,how
 羊肉,usda,174370,"lamb, ground, raw",auto:lamb raw
 太白粉,tfda,B0720101,馬鈴薯粉,auto
 冬瓜,tfda,E6200101,冬瓜,auto
-鹹蛋黃,usda,174909,"bread, cornbread, dry mix, prepared with 2% milk, 80% margarine, and eggs",auto:Eggs and yolk.
-辣油,usda,170106,"peppers, hot chili, red, raw",auto:Hot oil.
+鹹蛋黃,,,,
+辣油,,,,
 醋,tfda,P0600101,米醋,auto
 粉圓,tfda,R4100201,粉圓,auto
 湯圓,,,,
 仙草,,,,
-紅棗,tfda,D3100402,黑棗(乾),auto
+紅棗,tfda,D3100301,國產紅棗,auto
 白胡椒,tfda,P0101101,白胡椒粉,auto
-椰奶,tfda,P0201101,椰漿,auto
+椰奶,tfda,O9900301,椰奶,auto
 煉乳,,,,
 培根,tfda,R5100801,培根,auto
 肉燥,tfda,P1000301,肉燥,auto
 肉鬆,tfda,R5600201,豬肉酥,auto
 滷蛋,,,,
-蛋酥,usda,171287,"egg, whole, raw, fresh",auto:Egg soufflé.
+蛋酥,,,,
 餛飩,tfda,R2201001,冷凍冬菜蝦仁餛飩,auto
-海帶,tfda,F0800101,裙帶菜,auto
+海帶,tfda,F0700104,海帶結,auto
 海苔,tfda,F0210101,紫菜,auto
-魚片,usda,171949,"fish, bluefish, raw",auto:fish fillet raw
+魚片,,,,
 鮪魚,usda,173706,"fish, tuna, fresh, bluefin, raw",auto:tuna raw
 鴨血,tfda,I0520101,鴨血,auto
 麵包粉,tfda,P1500501,麵包粉,auto
@@ -131,7 +131,7 @@ ingredient,source,ref,matched,how
 臭豆腐,,,,
 豆皮,tfda,R4700401,豆腐皮,auto
 綠豆,tfda,H0705102,綠豆,auto
-黃豆,tfda,H1100101,毛豆仁,auto
+黃豆,tfda,H1105101,黃豆,auto
 豬大腸,tfda,I0321801,豬大腸,auto
 豬血,tfda,I0320601,豬血,auto
 豬腳,tfda,I0322101,豬前腳,auto
@@ -141,24 +141,24 @@ ingredient,source,ref,matched,how
 粄條,tfda,R1100701,粿仔條,auto
 意麵,tfda,R2001001,意麵,auto
 紅麵線,tfda,R1900201,紅麵線,auto
-義大利麵,usda,171631,"sausage, italian, pork, mild, raw",auto:Italian noodles.
+義大利麵,,,,
 潤餅皮,,,,
 甘草,tfda,P0100501,甘草粉,auto
 山葵,,,,
 叉燒,tfda,R5100101,叉燒肉,auto
 貢丸,,,,
 香腸,tfda,R5300201,香腸,auto
-豬血糕,tfda,R0600201,鴨血糕,auto
+豬血糕,tfda,R0600101,豬血糕,auto
 漢堡麵包,tfda,Q1001001,漢堡包,auto
 燒餅,tfda,R2700401,燒餅,auto
 饅頭,tfda,R2400201,白饅頭,auto
 杏仁,tfda,R7100201,杏仁霜,auto
 愛玉子,tfda,C2005101,愛玉子,auto
-甘蔗,tfda,D3930102,"紅甘蔗汁(有機,2023年取樣)",auto
+甘蔗,tfda,D3930101,紅甘蔗汁,auto
 芒果,tfda,D2100204,愛文芒果,auto
 草莓,tfda,D1400101,草莓,auto
 葡萄柚,tfda,D3700401,黃皮葡萄柚,auto
-鳳梨,tfda,D1100204,牛奶鳳梨,auto
+鳳梨,tfda,D11002,鳳梨平均值(雜交種),auto
 龍蝦,tfda,J2101701,日本龍蝦,auto
 小魚乾,tfda,J0400902,日本銀帶鯡魚干(丁香魚脯),auto
 石斑魚,tfda,J0405301,斑點九刺鮨(含皮),auto
@@ -169,15 +169,15 @@ ingredient,source,ref,matched,how
 澄粉,tfda,A0320101,去筋麵粉,auto
 小米,tfda,A0200101,小米,auto
 黃豆粉,tfda,H1120101,黃豆粉,auto
-木耳,tfda,G0100201,冷凍木耳,auto
+木耳,tfda,G0100101,木耳,auto
 金針,tfda,E5900101,金針菜,auto
 四季豆,tfda,H1000101,粉豆莢,auto
-苦瓜,tfda,E6500401,野苦瓜,auto
+苦瓜,tfda,E6500201,苦瓜(青皮),auto
 蒜苗,tfda,E2100301,蒜苗,auto
-假酸漿葉,usda,168385,"amaranth leaves, raw",auto:Pseudo acid leaves
+假酸漿葉,,,,
 皮蛋,,,,
-鵪鶉蛋,tfda,K0321101,鵪鶉鐵蛋,auto
-咖哩塊,tfda,P0200401,咖哩粉,auto
+鵪鶉蛋,tfda,K0300101,鵪鶉蛋,auto
+咖哩塊,tfda,P0200501,咖哩塊,auto
 甜麵醬,tfda,P1002601,甜麵醬,auto
 魚露,tfda,P0800401,魚露,auto
 壽司醋,tfda,P0600901,壽司醋,auto
@@ -201,12 +201,12 @@ ingredient,source,ref,matched,how
 青草,,,,
 芡實,tfda,C1800101,芡實,auto
 蓮子,tfda,C2300101,蓮子,auto
-薏仁,tfda,A0100101,大麥仁,auto
+薏仁,tfda,A1000101,薏仁,auto
 紅糟,usda,169977,"cabbage, red, raw",auto:Red
 馬告,,,,
 刺蔥,tfda,E4200101,食茱萸,auto
 香茅,,,,
-優格,tfda,L0318101,脫脂濃稠發酵乳,auto
+優格,tfda,L0324101,中脂凝態發酵乳(草莓),auto
 冰淇淋,,,,
 奶粉,tfda,L0200101,全脂奶粉,auto
 奶精,tfda,P1400201,奶精粉,auto
@@ -230,10 +230,10 @@ ingredient,source,ref,matched,how
 木瓜,tfda,D0200103,木瓜(8月取樣),auto
 桂圓,tfda,D2300101,龍眼,auto
 楊桃,tfda,D0500101,金黃奇異果,auto
-百香果,tfda,D0430101,百香果汁,auto
+百香果,tfda,D0400101,百香果(台農一號),auto
 酪梨,tfda,D0900101,酪梨(綠皮),auto
 金桔,tfda,D3400302,圓果金柑,auto
-香蕉,tfda,D0800602,李林蕉(2012年取樣),auto
+香蕉,tfda,D0800501,北蕉(7天),auto
 紫菜,tfda,F0210101,紫菜,auto
 蝦猴,tfda,J2100601,相模後海螯蝦,auto
 紅蟳,tfda,J2500101,紅蟳,auto
@@ -247,12 +247,12 @@ ingredient,source,ref,matched,how
 土魠魚,,,,
 旗魚,,,,
 曲腰魚,,,,
-白鯧魚,tfda,J0415304,銀鯧(8月),auto
+白鯧魚,tfda,J04153,銀鯧平均值(去皮),auto
 鰱魚頭,,,,
 鱔魚,tfda,J0403801,黃鱔,auto
 扁魚,tfda,J0415601,大口鰜切片(含皮),auto
-烏魚子,tfda,J0700401,鯔魚卵,auto
-飛魚卵,usda,171949,"fish, bluefish, raw",auto:Flying fish eggs.
+烏魚子,tfda,R7500801,鯔魚卵(加工),auto
+飛魚卵,,,,
 牛骨,,,,
 火雞肉,tfda,I0700101,火雞肉,auto
 雞內臟,tfda,I0420401,雞胗(肉雞),auto
@@ -267,13 +267,13 @@ ingredient,source,ref,matched,how
 四季春茶,,,,
 烏龍茶,tfda,O0700901,烏龍茶,auto
 杏鮑菇,tfda,G1300201,杏鮑菇(大),auto
-山藥,tfda,B0100101,淮山,auto
+山藥,tfda,B0100204,山藥(大刺),auto
 蓮藕,tfda,B0900101,蓮藕,auto
 茄子,tfda,E7300101,長茄子,auto
 地瓜葉,tfda,E3100101,甘藷葉,auto
 水蓮,tfda,E9500101,龍骨瓣莕菜,auto
 空心菜,tfda,E5600203,蕹菜(水耕)(7月取樣),auto
-茼蒿,tfda,E4600201,日本茼蒿(有機),auto
+茼蒿,tfda,E4600101,茼蒿,auto
 豆苗,tfda,E5400101,豌豆苗,auto
 韭菜花,,,,
 麻薏,,,,
@@ -282,8 +282,8 @@ ingredient,source,ref,matched,how
 楓糖漿,tfda,N0600101,楓糖,auto
 蜂蜜,tfda,N0700201,蜂蜜(春蜜),auto
 味噌,tfda,P1200101,味噌,auto
-春醬,usda,170005,"onions, spring or scallions (includes tops and bulb), raw",auto:Spring sauce.
-綠咖哩醬,usda,167745,"turtle, green, raw",auto:Green curry sauce.
+春醬,,,,
+綠咖哩醬,,,,
 花生醬,tfda,P1300901,花生醬,auto
 荷蘭醬,,,,
 豆豉,tfda,R4700601,豆豉,auto
@@ -292,7 +292,7 @@ ingredient,source,ref,matched,how
 高粱酒,,,,
 油豆腐,,,,
 腐乳,,,,
-腐竹,usda,172478,"veal, australian, rib, rib roast, separable lean only, raw",auto:Roast bamboo.
+腐竹,,,,
 豆漿,tfda,R5000101,豆漿,auto
 毛豆,tfda,H1100101,毛豆仁,auto
 豬小腸,tfda,I0321901,豬小腸,auto
@@ -308,7 +308,7 @@ ingredient,source,ref,matched,how
 醃菜,,,,
 醬瓜,tfda,E6400101,胡瓜,auto
 魚酥,tfda,Q4200301,魚酥,auto
-魚鬆,usda,171949,"fish, bluefish, raw",auto:Fish loose.
+魚鬆,,,,
 西米露,tfda,R4100501,西谷米,auto
 米干,,,,
 米苔目,tfda,R1100601,米苔目,auto
@@ -316,14 +316,14 @@ ingredient,source,ref,matched,how
 泡麵,tfda,R2100201,泡麵(牛肉口味),auto
 烏龍麵,,,,
 蕎麥麵,tfda,R2001502,蕎麥麵(濕),auto
-豆簽,usda,169222,"yardlong bean, raw",auto:Bean sign.
+豆簽,,,,
 雞絲麵,tfda,R1900401,雞絲麵,auto
-魚麵,usda,171949,"fish, bluefish, raw",auto:Fish noodles.
+魚麵,,,,
 米紙,,,,
 水,usda,169301,"water convolvulus,raw",auto:Water
-食用油,tfda,M1100101,大豆油,auto
+食用油,tfda,M1800101,芥花油,auto
 黑胡椒,tfda,P0101301,黑胡椒粉,auto
-蝦皮,tfda,J2102001,正櫻蝦乾,auto
-蠔油,,,,
-味精,,,,
-鴻喜菇,,,,
+蝦皮,tfda,J2300101,蝦皮,auto
+蠔油,tfda,P0800301,蠔油,auto
+味精,tfda,P0400101,味精,auto
+鴻喜菇,tfda,G1900101,鴻喜菇,auto
