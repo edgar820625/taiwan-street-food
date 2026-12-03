@@ -1,11 +1,14 @@
 """每日找新料理，整理成 Pull Request 讓人審核（審核通過、Merge 後才會進正式清單）。
 
 流程：
-1. 候選來源：中文維基百科「臺灣小吃」「臺灣菜」等分類（含一層子分類）裡的條目
+1. 候選來源：中文維基百科
+   - 用搜尋找出台灣料理相關分類（臺灣小吃、臺灣菜、客家菜…），收集分類（含一層子分類）裡的條目
+   - 「臺灣小吃」「臺灣菜」等條目內文連到的條目
+   條目名稱一律轉成台灣正體（OpenCC s2twp），避免出現簡體字
 2. 篩選：
    - 不能跟清單裡的名稱、別名重複，也不能是現有料理的變形（例如「古早味滷肉飯」）
    - 不能是食材、店家、地名或節慶
-   - Cookpad 至少搜得到 3 份食譜（遵守 robots.txt、限速）
+   - Cookpad 至少搜得到 3 份食譜，且至少 2 份的標題含有這個名稱（確認搜到的是這道菜）
    - 以前提議過的不再提議（data/seed/discover_log.csv，刪掉那列就會重新提議）
 3. 自動補欄位：
    - 主要食材：爬到的食譜裡，出現在一半以上食譜的食材（最多 5 種）
@@ -29,8 +32,10 @@ from .ingredients import parse_line
 from .lexicon import load, norm
 
 API = "https://zh.wikipedia.org/w/api.php"
-ROOT_CATEGORIES = ["Category:臺灣小吃", "Category:臺灣菜", "Category:臺灣甜品", "Category:臺灣飲料", "Category:客家菜", "Category:臺灣原住民飲食"]
-REJECT = re.compile(r"(店|館|餐廳|夜市|市場|公司|品牌|集團|節|祭|文化|列表|歷史|協會|街|老街|料理$|飲食$|菜系|產業|小吃$)")
+CATEGORY_SEARCH = ["臺灣 小吃", "臺灣 菜餚", "台灣 料理", "臺灣 飲食", "臺灣 甜品", "臺灣 飲料", "臺灣 糕點", "客家 菜", "原住民 飲食"]
+CATEGORY_OK = re.compile(r"(臺灣|台灣|客家|原住民|閩南).*(小吃|菜|料理|飲食|食品|甜|點心|糕|餅|飲料|茶|湯|麵|飯)")
+LINK_PAGES = ["臺灣小吃", "臺灣菜", "台灣夜市", "辦桌", "客家菜"]
+REJECT = re.compile(r"(店|館|餐廳|夜市|市場|公司|品牌|集團|節|祭|文化|列表|歷史|協會|街|老街|料理$|飲食$|菜系|產業|小吃$|^.{1,2}菜$)")
 REGIONS = ["基隆", "台北", "新北", "桃園", "新竹", "苗栗", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
            "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "原住民", "眷村"]
 SUFFIX_CATEGORY = [("羹", "羹湯類"), ("湯", "羹湯類"), ("粥", "粥類"), ("麵線", "麵食類"), ("麵", "麵食類"), ("米粉", "麵食類"),
@@ -47,10 +52,35 @@ def _api(s, **params):
     return r.json()
 
 
+try:
+    from opencc import OpenCC
+    _cc = OpenCC("s2twp")
+    to_tw = _cc.convert
+except Exception:  # 沒裝 opencc 時不轉
+    def to_tw(x: str) -> str:
+        return x
+
+
+def find_categories(s) -> list[str]:
+    cats = []
+    for q in CATEGORY_SEARCH:
+        try:
+            data = _api(s, action="query", list="search", srsearch=q, srnamespace=14, srlimit=30)
+        except Exception as e:
+            print("[wiki]", q, e)
+            continue
+        for h in data.get("query", {}).get("search", []):
+            t = h["title"]
+            if CATEGORY_OK.search(to_tw(t)) and t not in cats:
+                cats.append(t)
+    print("找到分類：", "、".join(cats))
+    return cats
+
+
 def wiki_candidates(s) -> dict[str, str]:
-    """{條目名稱: 來源分類}，含一層子分類。"""
+    """{條目名稱（原始標題）: 來源}，來自分類（含一層子分類）與幾個總覽條目的連結。"""
     out: dict[str, str] = {}
-    queue = [(c, 0) for c in ROOT_CATEGORIES]
+    queue = [(c, 0) for c in find_categories(s)]
     seen = set()
     while queue:
         cat, depth = queue.pop(0)
@@ -60,18 +90,27 @@ def wiki_candidates(s) -> dict[str, str]:
         cont = {}
         while True:
             try:
-                data = _api(s, action="query", list="categorymembers", cmtitle=cat, cmlimit=500, cmtype="page|subcat", variant="zh-tw", **cont)
+                data = _api(s, action="query", list="categorymembers", cmtitle=cat, cmlimit=500, cmtype="page|subcat", **cont)
             except Exception as e:
                 print("[wiki]", cat, e)
                 break
             for m in data.get("query", {}).get("categorymembers", []):
-                if m["ns"] == 14 and depth < 1:
+                if m["ns"] == 14 and depth < 1 and CATEGORY_OK.search(to_tw(m["title"])):
                     queue.append((m["title"], depth + 1))
                 elif m["ns"] == 0:
-                    out.setdefault(m["title"], cat)
+                    out.setdefault(m["title"], to_tw(cat))
             if "continue" not in data:
                 break
             cont = data["continue"]
+    for page in LINK_PAGES:
+        try:
+            data = _api(s, action="query", titles=page, prop="links", plnamespace=0, pllimit=500, redirects=1)
+        except Exception as e:
+            print("[wiki]", page, e)
+            continue
+        for p in data.get("query", {}).get("pages", []):
+            for l in p.get("links", []):
+                out.setdefault(l["title"], f"條目「{page}」的連結")
     return out
 
 
@@ -136,7 +175,7 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
     f = Fetcher()
     proposals, checked = [], 0
     for title, cat in cands.items():
-        name = re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip()
+        name = to_tw(re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip())
         n = norm(name)
         if (len(n) < 2 or len(n) > 8 or not re.fullmatch(r"[一-鿿A-Za-z0-9]+", n) or REJECT.search(n)
                 or n in done or is_variant(n, existing) or lx.canon(n) == n):
@@ -148,7 +187,7 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
         if len(links) < 3:
             continue
         recs = crawl_source(f, src, name, [], 6)
-        if len(recs) < 2:
+        if sum(1 for r in recs if n in norm(to_tw(r.title))) < 2:   # 搜到的食譜標題要真的是這道菜
             continue
         cnt: dict[str, int] = {}
         for r in recs:
