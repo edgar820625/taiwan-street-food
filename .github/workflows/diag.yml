@@ -1,0 +1,48 @@
+name: 營養診斷
+
+# 一次性的檢查工具：用快取裡的食譜重建資料庫，輸出 data/diag/nutrition.md。
+on:
+  workflow_dispatch:
+    inputs:
+      dishes:
+        description: 料理編號（空白分隔）
+        default: "D461 D112"
+
+permissions:
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests numpy pillow
+      - name: 還原快取（路徑清單須與資料管線完全相同）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/images
+            data/nutrition/tfda.csv
+            data/nutrition/usda
+            .hf
+          key: pipeline-${{ github.run_id }}
+          restore-keys: pipeline-
+      - run: |
+          python -m tsfe run load_seed
+          python -m tsfe run load_sources
+          python -m tsfe run parse_recipes
+          python -m tsfe run normalize
+          mkdir -p data/diag
+          PYTHONPATH=. python tools/diag_nutrition.py ${{ inputs.dishes }} > data/diag/nutrition.md
+          cat data/diag/nutrition.md >> "$GITHUB_STEP_SUMMARY"
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -f data/diag/nutrition.md
+          git commit -m "營養診斷（run ${{ github.run_number }}）" || exit 0
+          git pull --rebase origin main && git push
