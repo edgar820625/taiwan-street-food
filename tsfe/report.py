@@ -18,7 +18,7 @@ def write() -> dict:
     ing_all = q("SELECT count(*) FROM recipe_ingredient")
     ing_ok = q("SELECT count(*) FROM recipe_ingredient WHERE name IS NOT NULL")
     grams_ok = q("SELECT count(*) FROM recipe_ingredient WHERE grams IS NOT NULL")
-    unmapped = con.execute("SELECT raw, count(*) c FROM recipe_ingredient WHERE name IS NULL GROUP BY raw ORDER BY c DESC LIMIT 25").fetchall()
+    unmapped = con.execute("SELECT raw, count(*) c FROM recipe_ingredient WHERE name IS NULL GROUP BY raw ORDER BY c DESC LIMIT 80").fetchall()
     photos = q("SELECT count(*) FROM photo")
     kept = q("SELECT count(*) FROM photo WHERE keep=1")
     nut = con.execute("SELECT confidence, count(*) c FROM dish_nutrition GROUP BY confidence").fetchall()

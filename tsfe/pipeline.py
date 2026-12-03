@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import analysis, config, nutrition
 from .db import split
-from .ingredients import parse_line
+from .ingredients import is_section, parse_line
 from .lexicon import load
 
 
@@ -172,6 +172,8 @@ def parse_recipes(con, **_):
                                mins, r["description"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
             rid = cur.lastrowid
             for line in r["ingredients"]:
+                if is_section(line):
+                    continue
                 p = parse_line(line, lx)
                 con.execute("INSERT INTO recipe_ingredient(recipe_id,raw,name,qty,unit,grams,is_optional) VALUES(?,?,?,?,?,?,?)",
                             (rid, p.raw, p.name, p.qty, p.unit, p.grams, int(p.optional)))
