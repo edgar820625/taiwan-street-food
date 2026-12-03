@@ -37,6 +37,8 @@ WEIGHTS = {
     "hybrid": {"text": 0.35, "image": 0.35, "ingredient": 0.3, "penalty": 0.3},
 }
 TEXT_MIX = (0.5, 0.5)      # s_text = 0.5*文字對食譜文字 + 0.5*文字對照片
+TEXT_CLIP_SHARE = 0.7      # 有向量時，s_text = 0.7*CLIP 分數 + 0.3*字詞分數（初始值）
+JINA_PHOTOS_PER_DISH = 1   # jina-clip-v2 在 CPU 上很慢，照片每道只編碼 1 張；網站用的 CLIP 全部編碼
 IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜文字
 CANDIDATES = 100           # 進入重排序的候選數
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬

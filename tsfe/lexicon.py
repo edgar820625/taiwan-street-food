@@ -12,12 +12,13 @@ from pathlib import Path
 
 from . import config
 
+VARIANTS = str.maketrans({"臺": "台", "葱": "蔥", "麪": "麵", "麫": "麵", "鷄": "雞"})
 FULL2HALF = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)} | {"　": " "})
 
 
 def norm(s: str) -> str:
     """全形轉半形、去空白、統一台/臺。"""
-    return re.sub(r"\s+", "", (s or "").translate(FULL2HALF)).replace("臺", "台")
+    return re.sub(r"\s+", "", (s or "").translate(FULL2HALF)).translate(VARIANTS)
 
 
 @dataclass
@@ -79,7 +80,7 @@ class Lexicon:
 GARNISH = {"蝦米", "柴魚", "小魚乾", "扁魚"}
 
 # 食譜常見寫法 → 標準名（補在同義詞表之外，避免動到 321 種的主表）
-EXTRA_ALIASES = {"鹽巴": "鹽", "細鹽": "鹽", "鰹魚粉": "柴魚", "砂糖": "糖", "冰糖粉": "冰糖", "醬油膏": "醬油膏", "蒜末": "蒜頭", "蒜泥": "蒜頭",
+EXTRA_ALIASES = {"香油": "麻油", "鮮蝦": "蝦", "草蝦": "蝦", "白蝦": "蝦", "透抽": "花枝", "中卷": "花枝", "魚柳": "魚片", "鯛魚片": "魚片", "鹽巴": "鹽", "細鹽": "鹽", "鰹魚粉": "柴魚", "砂糖": "糖", "冰糖粉": "冰糖", "醬油膏": "醬油膏", "蒜末": "蒜頭", "蒜泥": "蒜頭",
                  "薑片": "薑", "薑絲": "薑", "薑末": "薑", "蔥花": "蔥", "蔥段": "蔥", "雞蛋液": "雞蛋", "蛋液": "雞蛋", "太白粉水": "太白粉"}
 
 GROUP_WORDS = {

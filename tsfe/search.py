@@ -181,11 +181,17 @@ class Engine:
         return out
 
     def text_scores(self, text: str) -> np.ndarray:
+        lexical = self.lexical_scores(text)
         if self.vec is not None and text:
             q = self.encoder().text([text])[0]
             a = self._dish_max(self.vec["recipe_text"] @ q, self.vec["recipe_dish"])
             b = self._dish_max(self.vec["photo"] @ q, self.vec["photo_dish"])
-            return config.TEXT_MIX[0] * a + config.TEXT_MIX[1] * b
+            clip = config.TEXT_MIX[0] * a + config.TEXT_MIX[1] * b
+            # 沒爬到食譜的料理沒有向量，所以混一點字詞分數，名稱直接命中的料理也不會被漏掉
+            return config.TEXT_CLIP_SHARE * minmax(clip) + (1 - config.TEXT_CLIP_SHARE) * minmax(lexical)
+        return lexical
+
+    def lexical_scores(self, text: str) -> np.ndarray:
         qb = bigrams(clean_residual(text))
         if not qb:
             return np.zeros(len(self.dishes))

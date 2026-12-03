@@ -32,9 +32,9 @@ USDA_FALLBACK = {
 EN = {
     "白米": "rice white raw", "糯米": "rice glutinous raw", "在來米": "rice long-grain raw", "地瓜粉": "sweet potato starch", "太白粉": "potato starch",
     "麵粉": "wheat flour all-purpose", "麵條": "noodles wheat", "米粉": "rice noodles", "冬粉": "mung bean noodles", "豬五花肉": "pork belly raw",
-    "豬肉": "pork fresh raw", "豬絞肉": "pork ground raw", "豬排骨": "pork spareribs raw", "豬腳": "pork feet raw", "豬油": "lard",
+    "豬肉": "pork fresh loin raw", "豬絞肉": "pork ground raw", "豬排骨": "pork spareribs raw", "豬腳": "pork feet raw", "豬油": "lard",
     "雞肉": "chicken broilers meat raw", "雞腿": "chicken leg raw", "雞胸肉": "chicken breast raw", "火雞肉": "turkey meat raw", "鴨肉": "duck meat raw",
-    "牛肉": "beef raw", "牛腱": "beef shank raw", "牛絞肉": "beef ground raw", "羊肉": "lamb raw", "雞蛋": "egg whole raw",
+    "牛肉": "beef chuck raw", "牛腱": "beef shank raw", "牛絞肉": "beef ground raw", "羊肉": "lamb raw", "雞蛋": "egg whole raw",
     "牡蠣": "oyster raw", "蝦仁": "shrimp raw", "蝦": "shrimp raw", "蛤蜊": "clam raw", "花枝": "cuttlefish raw", "魷魚": "squid raw",
     "虱目魚": "milkfish raw", "魚片": "fish fillet raw", "鮭魚": "salmon raw", "鮪魚": "tuna raw", "豆腐": "tofu raw", "豆乾": "tofu firm",
     "高麗菜": "cabbage raw", "大白菜": "chinese cabbage raw", "小白菜": "bok choy raw", "韭菜": "chives raw", "蔥": "onions spring raw",
@@ -44,12 +44,13 @@ EN = {
     "蒜頭": "garlic raw", "薑": "ginger root raw", "辣椒": "peppers hot chili raw", "香菜": "coriander leaves raw", "芹菜": "celery raw",
     "花生": "peanuts raw", "芝麻": "sesame seeds", "紅豆": "beans adzuki raw", "綠豆": "mung beans raw", "黃豆": "soybeans raw",
     "醬油": "soy sauce", "糖": "sugars granulated", "冰糖": "sugars granulated", "黑糖": "sugars brown", "鹽": "salt table",
-    "米酒": "rice wine", "麻油": "oil sesame", "沙拉油": "oil vegetable", "牛奶": "milk whole", "奶油": "butter salted", "起司": "cheese cheddar",
+    "米酒": "alcoholic beverage rice sake", "麻油": "oil sesame", "沙拉油": "oil vegetable", "牛奶": "milk whole", "奶油": "butter salted", "起司": "cheese cheddar",
     "吐司": "bread white", "美乃滋": "mayonnaise", "番茄醬": "catsup", "蜂蜜": "honey", "檸檬": "lemons raw", "芒果": "mangos raw",
     "鳳梨": "pineapple raw", "木瓜": "papaya raw", "香蕉": "bananas raw", "草莓": "strawberries raw", "椰奶": "coconut milk", "培根": "bacon",
     "火腿": "ham sliced", "香腸": "sausage pork", "海帶": "seaweed kelp raw", "紫菜": "seaweed laver dried", "海苔": "seaweed laver dried",
 }
-PROCESSED = re.compile(r"(罐頭|即食|調理|油炸|炸|滷|醃|乾燥|粉末|湯|醬|飲料|冷凍調理|熟)")
+PROCESSED = re.compile(r"(罐頭|即食|調理|調味|油炸|炸|滷|醃|乾燥|乾|粉末|湯|醬|飲料|冷凍|熟|蛋酥|蜜|烤|燻|酥)")
+USDA_BAD = {"backfat", "babyfood", "dehydrated", "frozen", "canned", "wild", "fried", "breaded", "cooked", "imitation", "infant", "fast", "restaurant"}
 
 
 def _get(url: str, timeout: int = 120) -> bytes:
@@ -148,20 +149,26 @@ def _usda_index() -> list[tuple[str, str]]:
 
 
 def _best_tfda(names: list[str], idx) -> tuple[str, str] | None:
+    """names[0] 是標準名，其餘是同義詞；用同義詞比對到的分數較差。"""
     best = None
     for code, name, common in idx:
         commons = [c for c in re.split(r"[、,，;；\s]+", common) if c]
-        for n in names:
+        for k, n in enumerate(names):
             if len(n) < 2:
                 continue
-            if n == name or n in commons:
-                score = 0
+            syn_pen = 0 if k == 0 else 2
+            if n == name:
+                score = syn_pen
+            elif n in commons:
+                score = 1 + syn_pen
             elif re.match(re.escape(n) + r"[(（,，\s]", name):     # 「雞蛋(土雞蛋)」這種括號說明
-                score = 1 + len(name) - len(n)
+                score = 1 + syn_pen + 0.1 * (len(name) - len(n))
             else:
                 continue
             if PROCESSED.search(name) and not PROCESSED.search(n):
                 score += 5
+            if "有機" in name or "取樣" in name:
+                score += 0.5
             if best is None or score < best[0]:
                 best = (score, code, name)
     return (best[1], best[2]) if best else None
@@ -171,9 +178,9 @@ def _best_usda(en: str, idx) -> tuple[str, str] | None:
     words = [w for w in re.split(r"[\s,]+", en.lower()) if w]
     best = None
     for fid, desc in idx:
-        toks = set(re.split(r"[\s,]+", desc))
+        toks = set(re.split(r"[\s,()]+", desc))
         hit = sum(1 for w in words if w in toks)
-        if hit == 0:
+        if hit < len(words) * 0.75 or (toks & USDA_BAD and not set(words) & USDA_BAD):
             continue
         score = hit / len(words) - 0.01 * len(toks) + (0.2 if "raw" in toks else 0)
         if best is None or score > best[0]:
@@ -189,6 +196,9 @@ def automap() -> dict:
     syn: dict[str, list[str]] = {}
     for a, c in lx.alias.items():
         syn.setdefault(c, []).append(a)
+    for r in rows:   # 自動填的每次重算；人工填的（how 不是 auto 開頭）保留
+        if (r.get("how") or "").startswith("auto"):
+            r["source"] = r["ref"] = r["matched"] = r["how"] = ""
     need_en = [r["ingredient"] for r in rows if not r.get("ref") and r["ingredient"] not in EN]
     translated = {}
     if need_en and usda:

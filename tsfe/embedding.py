@@ -104,9 +104,15 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
     enc = Encoder(key)
     recipes = con.execute("SELECT id, dish_id FROM recipe ORDER BY id").fetchall()
     photos = con.execute("SELECT id, dish_id, path FROM photo WHERE keep=1 ORDER BY id").fetchall()
+    if key == "jina" and config.JINA_PHOTOS_PER_DISH:
+        seen: dict[str, int] = {}
+        keep = []
+        for x in photos:
+            if seen.get(x["dish_id"], 0) < config.JINA_PHOTOS_PER_DISH:
+                seen[x["dish_id"]] = seen.get(x["dish_id"], 0) + 1
+                keep.append(x)
+        photos = keep
     docs = [recipe_document(con, r["id"]) for r in recipes]
-    if key == "clip":  # 文件用英文模型時一樣要翻譯；查詢在 Encoder.text 內翻
-        pass
     t = enc.text(docs)
     p = enc.image([str(config.ROOT / x["path"]) for x in photos]) if photos else np.zeros((0, t.shape[1]), np.float32)
     out = config.EMB_DIR / key
