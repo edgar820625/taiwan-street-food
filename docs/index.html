@@ -160,7 +160,7 @@
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); removed.clear(); run(); } });
   paint();
   const qp = new URLSearchParams(location.search).get('q');
-  $('#q').value = qp || EX[0];
+  $('#q').value = qp || '';   // 搜尋框預設保持空白；只有網址帶 ?q= 時才帶入並搜尋
   run();
 })();
 </script>
