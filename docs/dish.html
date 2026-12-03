@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>料理｜台灣小吃誌</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
+</head>
+<body>
+<main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
+<script src="assets/app.js"></script>
+<script>
+(async function () {
+  const T = TSF, $ = T.$, esc = T.esc;
+  T.chrome('搜尋');
+  const D = await T.load();
+  const id = new URLSearchParams(location.search).get('id') || 'D112';
+  const d = D.byId[id];
+  if (!d) { $('#main').innerHTML = '<p class="empty">找不到這道料理。<a href="index.html">回到搜尋</a></p>'; return; }
+  document.title = d.name + '｜台灣小吃誌';
+
+  let remote = null;
+  if (T.api()) { try { remote = await T.get('/api/dish/' + id); } catch (e) { remote = null; } }
+  const photos = (remote && remote.photos || []).map((p) => T.api() + '/' + p);
+  const nut = (remote && remote.nutrition) || d.nutrition;
+  const conf = nut ? (nut.confidence === '可信' ? 'ok' : 'ref') : 'none';
+  const tagRows = Object.entries({ texture: '口感', flavor: '風味', aroma: '香氣', intensity: '' }).flatMap(([k, l]) => (d.tags[k] || []).map((t) => `<span class="tag">${l ? l + '：' : ''}${esc(t)}</span>`)).join('');
+
+  // 食譜區
+  let recipeHTML;
+  const recipes = remote && remote.recipes || [];
+  if (recipes.length) {
+    const tabs = recipes.map((r, i) => `<button type="button" class="chip" role="tab" data-i="${i}" aria-pressed="${i === 0}">${i === 0 && r.is_representative ? '代表食譜' : '食譜 ' + (i + 1)} · ${esc(r.source)}</button>`).join(' ');
+    recipeHTML = `<div class="tags" role="tablist" style="margin-bottom:22px" id="rtabs">${tabs}</div><div id="rbody"></div>`;
+  } else {
+    const q = encodeURIComponent(d.name);
+    recipeHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
+      <div><h2 class="h">主要食材</h2><table class="ing"><tbody>${d.ingredients.map((i) => `<tr><td>${esc(i)}</td><td class="muted" style="font-size:13px">${d.core.includes(i) ? '核心食材' : '常見食材'}</td><td style="text-align:right" class="muted">[ ] g</td></tr>`).join('')}</tbody></table></div>
+      <div><h2 class="h">步驟</h2><p class="notice">食譜步驟、份量與照片由資料管線爬取後經 API 提供（右上角「設定」）。網站本身只附料理清單，不轉載他人食譜全文。</p>
+      <p style="margin-top:16px">先到原網站看做法：<a href="https://icook.tw/search/${q}/" target="_blank" rel="noopener">愛料理搜尋「${esc(d.name)}」</a>・<a href="https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/${q}" target="_blank" rel="noopener">Cookpad 搜尋</a></p></div></div>`;
+  }
+
+  // 為什麼推薦：從搜尋頁帶過來的查詢（若有）
+  const q = sessionStorage.getItem('tsfe_last_q') || '';
+  let whyHTML = '<p class="muted">從搜尋結果點進來時，這裡會說明這道料理為什麼被推薦。</p>';
+  if (q) {
+    const r = T.search(q, [], 480).results.find((x) => x.id === id);
+    if (r) {
+      const bars = [['文字', r.parts.text, ''], ['圖片', r.parts.image, ''], ['食材', r.parts.ingredient, ''], ['條件扣分', r.parts.penalty, 'p']].map(([n, v, c]) =>
+        `<div class="bar"><span>${n}</span><div class="track"><div class="fill ${c}" style="width:${Math.round(v * 100)}%"></div></div></div>`).join('');
+      whyHTML = `<p class="muted" style="margin-top:0">查詢：「${esc(q)}」</p><div class="two" style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:32px">
+        <div style="display:flex;flex-direction:column;gap:12px"><span class="k">分數組成（候選內正規化）</span>${bars}</div>
+        <div><span class="k">食材與條件對照</span>${T.whyList(r)}</div>
+        <div><span class="k">照片對照</span><div class="grid2" style="gap:10px;margin-top:10px">${T.ph(2, '你的照片')}${T.ph(3, '最相似照片')}</div><p class="muted" style="font-size:13px">只在用照片搜尋時顯示</p></div></div>`;
+    }
+  }
+
+  const sims = T.similarByIngredients(d, 4);
+  $('#main').innerHTML = `<a href="javascript:history.back()" style="font-weight:700;text-decoration:none;padding-top:24px;display:inline-block">← 回到搜尋結果</a>
+    <div class="two" style="display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:start;border-bottom:1px solid var(--line);padding-bottom:32px">
+      <div style="display:flex;flex-direction:column;gap:10px">${T.ph(0, '料理照片', '', photos[0] || '').replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"')}
+        <div class="grid4" style="gap:10px">${[1, 2, 3, 4].map((k) => T.ph(k, String(k), '', photos[k] || '')).join('')}</div></div>
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <span class="k pink">${esc(d.category)} · ${esc(d.region)} · ${esc(d.scope)}</span>
+        <h1 class="glow" style="font-size:64px;font-weight:900;margin:0;line-height:1.05">${esc(d.name)}</h1>
+        ${d.aliases.length ? `<span class="muted">別名：${esc(d.aliases.join('、'))}</span>` : ''}
+        <div class="tags">${tagRows}${d.main_method ? `<span class="tag">主要做法：${esc(d.main_method)}</span>` : ''}${d.difficulty ? `<span class="tag">難易度：${esc(d.difficulty)}</span>` : ''}</div>
+        <section class="box cyan" aria-label="營養資訊">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><b style="font-size:17px">每人份營養（預估）</b>
+            <span class="pill ${conf}">${nut ? '可信度：' + esc(nut.confidence) : '尚未計算'}</span></div>
+          <div class="nutri">${[['熱量', 'kcal', 'kcal'], ['蛋白質', 'protein', 'g'], ['脂肪', 'fat', 'g'], ['碳水化合物', 'carb', 'g']].map(([l, k, u]) =>
+            `<div><div class="k">${l}</div><b>${nut ? nut[k] : '[ ]'}</b><span class="muted" style="font-size:14px"> ${u}</span></div>`).join('')}</div>
+          <p class="muted" style="font-size:13px;margin:16px 0 0">依 TFDA 食品營養成分資料庫計算，查不到的食材改用 USDA FoodData Central；可信度依已對應食材佔總重的比例判定。${nut ? `採用 ${nut.n_recipes} 份食譜的中位數。` : '需先執行資料管線。'}</p>
+        </section>
+      </div></div>
+    <section aria-label="食譜"><div class="k" style="margin-bottom:10px">食譜</div>${recipeHTML}</section>
+    <section class="box pink" aria-label="為什麼推薦這道"><h2 class="h"><span class="glow pink">為什麼</span>推薦這道</h2>${whyHTML}</section>
+    <section aria-label="相似料理" style="padding-bottom:40px"><h2 class="h">${T.api() ? '外觀相似的料理' : '食材相近的料理'}</h2>
+      <div class="grid4">${sims.map((x, i) => `<a class="card" href="dish.html?id=${x.id}">${T.ph(i + 1)}<span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></a>`).join('')}</div></section>`;
+
+  if (recipes.length) {
+    const show = (i) => {
+      const r = recipes[i];
+      $('#rbody').innerHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
+        <div><h2 class="h">食材與份量</h2><table class="ing"><tbody>${r.ingredients.map((x) => `<tr><td>${esc(x.name || x.raw)}</td><td class="muted" style="font-size:13px">原文：${esc(x.raw)}</td><td style="text-align:right">${x.grams ? Math.round(x.grams) + ' g' : '—'}</td></tr>`).join('')}</tbody></table>
+          <div class="muted" style="font-size:13px;margin-top:12px">份數 ${r.servings ?? '[ ]'} 人份 · 製作時間約 ${r.minutes ? Math.round(r.minutes) : '[ ]'} 分鐘${r.minutes_estimated ? '（估計）' : ''}</div></div>
+        <div><h2 class="h">步驟</h2><ol class="steps">${r.steps.map((s) => `<li><span class="n">${String(s.no).padStart(2, '0')}</span><span>${esc(s.text)}${[s.heat, s.tool].filter(Boolean).length ? `<span class="meta">${esc([s.heat, s.tool].filter(Boolean).join(' · '))}</span>` : ''}</span></li>`).join('')}</ol>
+          <p class="muted" style="font-size:13px;margin:18px 0 0;padding-top:12px;border-top:1px solid var(--line)">來源：${esc(r.source)} · 作者 ${esc(r.author || '未標示')} · <a href="${esc(r.url)}" target="_blank" rel="noopener">原始食譜連結</a> · 抓取日期 ${esc((r.fetched_at || '').slice(0, 10))} · 內容版權屬原作者</p></div></div>`;
+      document.querySelectorAll('#rtabs .chip').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === i)));
+    };
+    $('#rtabs').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) show(+b.dataset.i); });
+    show(0);
+  }
+})();
+</script>
+</body>
+</html>

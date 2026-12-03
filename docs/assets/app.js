@@ -1,0 +1,309 @@
+/* 台灣小吃誌：網站共用程式
+ * 沒設定 API 時，所有搜尋都在瀏覽器裡用規則式完成（與 tsfe/nlqa.py、tsfe/search.py 同一套邏輯）。
+ * 在「設定」填入 API 網址（python -m tsfe api）後，搜尋、外觀相似與食譜內容改由後端的 CLIP 模型提供。
+ */
+(function () {
+  'use strict';
+  const T = {};
+  window.TSF = T;
+
+  /* ---------------- 共用小工具 ---------------- */
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  T.$ = $; T.esc = esc;
+
+  const FULL = /[！-～]/g;
+  T.norm = (s) => String(s || '').replace(FULL, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　|\s+/g, '').replace(/臺/g, '台');
+
+  /* ---------------- 設定（API 網址） ---------------- */
+  T.api = () => { try { return (localStorage.getItem('tsfe_api') || '').replace(/\/$/, ''); } catch (e) { return ''; } };
+  T.setApi = (u) => { try { u ? localStorage.setItem('tsfe_api', u) : localStorage.removeItem('tsfe_api'); } catch (e) {} };
+
+  /* ---------------- 圖示（食材線稿，自繪） ---------------- */
+  const D = {
+    garlic: '<path d="M24 8c-2 4-10 8-10 18a10 10 0 0 0 20 0c0-10-8-14-10-18z"/><path d="M24 16v20M19 22c1.5 6 1.5 10 0 14M29 22c-1.5 6-1.5 10 0 14"/>',
+    chili: '<path d="M9 35c9 2 23-5 27-19"/><path d="M9 35c6-6 14-12 22-22"/><path d="M33 14c1-3 3-5 6-5"/>',
+    scallion: '<path d="M12 42 28 6M17 42 35 9M12 42h6"/><path d="M22 20l6-3"/>',
+    egg: '<ellipse cx="24" cy="26" rx="11" ry="14"/>',
+    shrimp: '<path d="M34 14c-10-4-22 4-20 16 2 8 10 10 16 6"/><path d="M14 30l-6 6M14 30l-7 1M34 14l5-7M34 14l8-2"/><path d="M20 20l4 4M18 26l5 2"/>',
+    clam: '<path d="M8 30c4-15 28-15 32 0z"/><path d="M14 30 24 15 34 30M24 15v15"/>',
+    anise: '<path d="M24 6l3 13 13-3-10 9 10 9-13-3-3 13-3-13-13 3 10-9-10-9 13 3z"/><circle cx="24" cy="25" r="2"/>',
+    basil: '<path d="M10 38C10 18 26 10 40 10c0 14-8 30-30 28z"/><path d="M10 38 31 17"/>',
+    mushroom: '<path d="M8 24a16 12 0 0 1 32 0z"/><path d="M20 24v14h8V24"/>',
+    lemon: '<circle cx="24" cy="24" r="13"/><circle cx="24" cy="24" r="9"/><path d="M24 15v18M15 24h18M18 18l12 12M30 18 18 30"/>',
+  };
+  const DK = Object.keys(D);
+  const COLORS = ['#FF4F8B', '#36E2D6', '#FFC94A'];
+  T.icon = (i, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 48 48" fill="none" stroke="${COLORS[i % 3]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${D[DK[i % DK.length]]}</svg>`;
+  T.heroArt = () => {
+    const pos = [[60, 50, 80, -20, 0], [1180, 40, 90, -10, 4], [150, 250, 70, 5, 5], [1230, 250, 70, 15, 7], [300, 30, 70, 20, 2], [1050, 270, 56, 0, 3], [1010, 40, 56, 20, 6], [280, 290, 56, -10, 8]];
+    const g = pos.map(([x, y, s, r, k], i) => `<g transform="translate(${x} ${y}) rotate(${r} ${s / 2} ${s / 2}) scale(${s / 48})" fill="none" stroke="${COLORS[i % 3]}" stroke-width="${2.6 * 48 / s}" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px ${COLORS[i % 3]})">${D[DK[k]]}</g>`).join('');
+    return `<svg class="hero-art" viewBox="0 0 1440 380" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${g}</svg>`;
+  };
+  T.ph = (i, label = '料理照片', no = '', img = '') =>
+    `<div class="ph">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : T.icon(i)}<span>${img ? '' : esc(label)}</span>${no ? `<span class="no">${esc(no)}</span>` : ''}</div>`;
+
+  /* ---------------- 頁首、頁尾 ---------------- */
+  T.chrome = (active) => {
+    const items = [['搜尋', 'index.html'], ['冰箱食材', 'fridge.html'], ['外觀相似', 'visual.html']];
+    const nav = items.map(([l, h]) => `<a href="${h}"${l === active ? ' aria-current="page"' : ''}>${l}</a>`).join('');
+    const head = `<div class="ticker">480 道在台灣吃得到的料理 · 多份食譜 · 每人份營養估算</div>
+      <header class="mast"><div class="wrap">
+        <nav class="nav" aria-label="主要分頁">${nav}</nav>
+        <a class="brand" href="index.html" aria-label="台灣小吃誌 首頁"><span class="lanterns"><i></i><i></i><i></i><i></i><i></i></span>
+          <b><span class="glow pink">台灣</span><span class="glow cyan">小吃</span>誌</b></a>
+        <div class="mast-r"><span class="k en">TAIWANESE STREET FOOD EXPLORER</span>
+          <button type="button" class="settings-btn${T.api() ? ' on' : ''}" id="settings-open">${T.api() ? 'API 已連線' : '設定'}</button></div>
+      </div></header>`;
+    document.body.insertAdjacentHTML('afterbegin', head);
+    document.body.insertAdjacentHTML('beforeend', `<footer><div class="wrap">台灣小吃多模態搜尋系統（課程專題）· 料理清單與食材同義詞為自行整理 · 食譜內容版權屬原作者，介面會標示來源並連回原始頁面 ·
+      <a href="https://github.com/edgar820625/taiwan-street-food">GitHub 原始碼</a></div></footer>
+      <dialog id="settings"><form method="dialog">
+        <h2 class="h">連接後端 API</h2>
+        <p class="muted" style="font-size:14px">沒有連 API 時，網站用瀏覽器內的規則式檢索（文字＋食材＋條件）。在自己的電腦執行 <code>python -m tsfe api</code> 後，把網址填在這裡（例如 <code>http://localhost:8000</code>），就會改用 jina-clip-v2／CLIP 模型，並能用照片搜尋、看到爬到的食譜。</p>
+        <label class="k" for="api-url">API 網址</label>
+        <input type="url" id="api-url" placeholder="http://localhost:8000" value="${esc(T.api())}">
+        <p id="api-status" class="muted" style="font-size:13px;min-height:20px"></p>
+        <div style="display:flex;gap:10px;justify-content:flex-end">
+          <button type="button" class="ghost" id="api-test">測試連線</button>
+          <button type="button" class="ghost" id="api-clear">清除</button>
+          <button class="btn" id="api-save" value="save">儲存</button>
+        </div></form></dialog>`);
+    const dlg = $('#settings');
+    $('#settings-open').addEventListener('click', () => dlg.showModal());
+    $('#api-test').addEventListener('click', async () => {
+      const u = $('#api-url').value.replace(/\/$/, '');
+      $('#api-status').textContent = '連線中…';
+      try {
+        const r = await fetch(u + '/api/health');
+        const j = await r.json();
+        $('#api-status').textContent = `連線成功：${j.dishes} 道料理，向量${j.vectors ? '已建立' : '尚未建立'}`;
+      } catch (e) { $('#api-status').textContent = '連不上，請確認 API 已啟動，且網址正確。'; }
+    });
+    $('#api-clear').addEventListener('click', () => { T.setApi(''); location.reload(); });
+    $('#api-save').addEventListener('click', () => { T.setApi($('#api-url').value.trim()); setTimeout(() => location.reload(), 50); });
+  };
+
+  /* ---------------- 資料 ---------------- */
+  let DATA = null;
+  T.load = async () => {
+    if (DATA) return DATA;
+    const [dishes, ing, meta] = await Promise.all(['data/dishes.json', 'data/ingredients.json', 'data/meta.json'].map((u) => fetch(u).then((r) => r.json())));
+    const names = {};
+    dishes.forEach((d) => { [d.name, ...d.aliases].forEach((n) => { if (!(n in names)) names[n] = d.id; }); d.coreSet = new Set(d.core); });
+    const aliasKeys = Object.keys(ing.alias).sort((a, b) => b.length - a.length);
+    DATA = { dishes, byId: Object.fromEntries(dishes.map((d) => [d.id, d])), ing, meta, names, aliasKeys };
+    return DATA;
+  };
+
+  /* ---------------- 詞庫 ---------------- */
+  const canon = (w) => {
+    const a = DATA.ing.alias; w = T.norm(w);
+    if (a[w]) return a[w];
+    let w2 = w.replace(/^(新鮮|冷凍|去殼|去皮|切片|切絲|切丁|少許|適量)+/, '').replace(/[0-9一二三四五六七八九十半兩.]+.*$/, '');
+    if (a[w2]) return a[w2];
+    let best = null;
+    for (const k of DATA.aliasKeys) { if (k.length >= 2 && w.includes(k)) { best = a[k]; break; } }
+    return best;
+  };
+  const expand = (w) => { const out = new Set(); const c = canon(w); if (c) out.add(c); (DATA.ing.children[T.norm(w)] || []).forEach((x) => out.add(x)); return [...out]; };
+  T.canon = canon;
+
+  /* ---------------- 自然語言條件抽取（對應 tsfe/nlqa.py） ---------------- */
+  const SOFT = ['最好', '希望', '盡量', '儘量', '適合', '大約', '大概', '偏', '可以的話'];
+  const NEG_RE = /(不要|不含|不加|沒有|不吃|避開|除了|去掉|不想吃)(吃|加|放|有|含)?[ ,、]?$/;
+  const STOP = ['冰箱', '料理', '一道', '一些', '什麼', '推薦', '可以做', '可以煮'];
+  const CN = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 半: 0.5 };
+  const CAT = { 飯: '飯類', 粥: '粥類', 麵: '麵食類', 羹: '羹湯類', 湯: '羹湯類', 火鍋: '鍋物類', 鍋: '鍋物類', 炸物: '炸物類', 小菜: '滷味小菜類', 滷味: '滷味小菜類', 熱炒: '台菜熱炒類', 粿: '粿類', 甜點: '甜品冰品類', 甜品: '甜品冰品類', 冰品: '甜品冰品類', 點心: '糕餅類', 糕餅: '糕餅類', 飲料: '飲品類', 手搖: '手搖飲類', 早餐: '早餐類', 早午餐: '西式早午餐', 辦桌: '辦桌菜類', 國宴: '國宴菜類', 日式: '日式料理', 韓式: '韓式料理', 泰式: '東南亞料理', 越南: '東南亞料理', 川菜: '中式各地料理' };
+  const REGIONS = ['台北', '新北', '基隆', '桃園', '新竹', '台中', '彰化', '南投', '雲林', '嘉義', '台南', '高雄', '屏東', '宜蘭', '花蓮', '台東', '澎湖', '金門', '馬祖', '蘭嶼', '客家', '眷村', '原住民', '清真'];
+  const TEX_SYN = { 酥脆: '脆', 脆脆: '脆', QQ: 'Q彈', Q: 'Q彈', 彈牙: 'Q彈', 黏: '黏糯', 糯: '黏糯', 嫩: '滑嫩', 綿: '綿密', 嚼勁: '有嚼勁', 爆汁: '多汁', 稠: '濃稠' };
+  const FLA_SYN = { 甜甜: '甜', 鹹鹹: '鹹', 酸酸: '酸', 辣辣: '辣', 麻辣: '辣', 鮮甜: '鮮' };
+  const num = (s) => { if (/^\d+(\.\d+)?$/.test(s)) return +s; if (!s) return null; if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? CN[a] || 1 : 1) * 10 + (b ? CN[b] || 0 : 0); } return CN[s[0]] ?? null; };
+
+  T.parse = (query) => {
+    const M = DATA.meta, t = T.norm(query), conds = [], used = [];
+    const soft = (pos) => SOFT.some((m) => t.slice(Math.max(0, pos - 8), pos).includes(m));
+    const neg = (pos, s = t) => NEG_RE.test(s.slice(Math.max(0, pos - 5), pos));
+    const isUsed = (i) => used.some(([s, e]) => s <= i && i < e);
+    const add = (kind, value, hard, text, span) => { conds.push({ kind, value, hard, text }); if (span) used.push(span); };
+    let ings = [];
+    STOP.forEach((w) => { let i = -1; while ((i = t.indexOf(w, i + 1)) >= 0) used.push([i, i + w.length]); });
+    Object.keys(DATA.names).sort((a, b) => b.length - a.length).forEach((n) => {
+      const i = t.indexOf(T.norm(n)); if (n.length >= 2 && i >= 0 && !isUsed(i)) add('dish', DATA.names[n], false, '料理：' + n, [i, i + n.length]);
+    });
+    ['海鮮', '海產', '水產', '肉類'].forEach((w) => {
+      const i = t.indexOf(w); if (i < 0) return; const ng = neg(i); const names = expand(w === '肉類' ? '肉' : w);
+      add(ng ? 'exclude' : 'include', names, true, (ng ? '不含' : '含') + w, [i, i + w.length]); if (!ng) ings = ings.concat(names);
+    });
+    let m = t.match(/台灣(料理|小吃|味|菜)/);
+    if (m) add('scope', '台灣小吃', !soft(m.index), '範圍：台灣小吃', [m.index, m.index + m[0].length]);
+    const reT = /(\d+|[一二兩三四五六七八九十半]+)(個)?(分鐘|小時)(內|以內|之內)?|(?:不超過|少於|低於|在)(\d+|[一二兩三四五六七八九十半]+)(分鐘|小時)/g;
+    for (const x of t.matchAll(reT)) {
+      const n = num(x[1] || x[5]); const unit = x[3] || x[6]; if (n == null) continue; const mins = unit === '小時' ? n * 60 : n;
+      add('minutes', mins, !soft(x.index), `製作時間 ≤ ${mins} 分鐘`, [x.index, x.index + x[0].length]);
+    }
+    if (t.includes('快速')) add('minutes', 30, false, '製作時間 ≤ 30 分鐘', [t.indexOf('快速'), t.indexOf('快速') + 2]);
+    m = t.match(/(\d+|[一二兩三四五六七八九十])(個人|人份|人吃|位|人)/);
+    if (m) { const n = num(m[1]); add('servings', n, !(soft(m.index) || t.slice(0, m.index).includes('適合')), `約 ${n} 人份`, [m.index, m.index + m[0].length]); }
+    m = t.match(/(\d+)(大卡|卡|kcal)/i);
+    if (m) add('kcal', +m[1], !soft(m.index), `每人份 ≤ ${m[1]} kcal`, [m.index, m.index + m[0].length]);
+    if (/低卡|低熱量|減肥|減脂/.test(t)) add('kcal', 500, false, '每人份 ≤ 500 kcal');
+    Object.entries(CAT).forEach(([w, c]) => {
+      const i = t.indexOf(w); if (i < 0 || isUsed(i) || conds.some((x) => x.kind === 'category' && x.value === c)) return;
+      if (['湯', '麵', '飯'].includes(w) && canon(t.slice(i, i + 2))) return;
+      add('category', c, false, '分類：' + c, [i, i + w.length]);
+    });
+    REGIONS.forEach((r) => { const i = t.indexOf(r); if (i >= 0 && !isUsed(i)) add('region', r, !soft(i), '地區：' + r, [i, i + r.length]); });
+    M.methods.forEach((mth) => {
+      const i = t.indexOf(mth); if (i < 0 || isUsed(i)) return; const ng = neg(i);
+      add(ng ? 'method_not' : 'method', mth, ng || (!soft(i) && !t.includes('炸物')), (ng ? '不要' : '做法：') + mth, [i, i + mth.length]);
+    });
+    M.difficulty.forEach((d) => { const i = t.indexOf(d); if (i >= 0) add('difficulty', d, false, '難易度：' + d, [i, i + d.length]); });
+    if (t.includes('新手')) add('difficulty', '簡單', false, '難易度：簡單');
+    const tex = [...Object.entries(TEX_SYN), ...M.textures.map((x) => [x, x])].sort((a, b) => b[0].length - a[0].length);
+    tex.forEach(([w, tag]) => { const i = t.indexOf(w); if (i >= 0 && !isUsed(i) && !conds.some((c) => c.kind === 'texture' && c.value === tag)) add('texture', tag, false, '口感：' + tag, [i, i + w.length]); });
+    const fla = [...Object.entries(FLA_SYN), ...[...M.flavors, ...M.intensity, ...M.aromas].map((x) => [x, x])].sort((a, b) => b[0].length - a[0].length);
+    fla.forEach(([w, tag]) => {
+      const i = t.indexOf(w); if (i < 0 || isUsed(i)) return;
+      const kind = M.intensity.includes(tag) ? 'intensity' : M.aromas.includes(tag) ? 'aroma' : 'flavor';
+      if (conds.some((c) => (c.kind === kind || c.kind === kind + '_not') && c.value === tag)) return;
+      const ng = neg(i); add(kind + (ng ? '_not' : ''), tag, ng, ng ? '不要' + tag : (kind === 'intensity' ? tag : '風味：' + tag), [i, i + w.length]);
+    });
+    // 食材
+    const masked = [...t].map((ch, i) => (isUsed(i) ? ' ' : ch)).join('');
+    const hits = [];
+    DATA.aliasKeys.forEach((a) => {
+      let i = -1; while ((i = masked.indexOf(a, i + 1)) >= 0) { const s = i, e = i + a.length; if (!hits.some((h) => h.s < e && s < h.e)) hits.push({ s, e, c: DATA.ing.alias[a] }); }
+    });
+    const seen = new Set();
+    hits.sort((a, b) => a.s - b.s).forEach((h) => {
+      if (seen.has(h.c)) return; seen.add(h.c);
+      const ng = neg(h.s, masked); const names = [...new Set([h.c, ...(DATA.ing.children[h.c] || [])])];
+      add(ng ? 'exclude' : 'include', names, !soft(h.s), (ng ? '不含 ' : '含 ') + h.c, [h.s, h.e]); if (!ng) ings = ings.concat(names);
+    });
+    const residual = [...t].map((ch, i) => (isUsed(i) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim() || t;
+    return { query, conds, ingredients: [...new Set(ings)], residual };
+  };
+
+  /* ---------------- 檢索（對應 tsfe/search.py 的規則式版本） ---------------- */
+  const METHOD_MIN = { 炸: 15, 氣炸: 15, 煎: 10, 炒: 8, 蒸: 25, 煮: 15, 燙: 5, 滷: 60, 燉: 90, 烤: 25, 涼拌: 5, 免開火: 5 };
+  const FILLER = /我想找|我想要|我想|想要|想吃|有沒有|請問|推薦|適合|含有|而且|還有|製作時間|時間|一道|可以|的|吃|找|和|跟|與|或|[，。、,.!?！？\s]/g;
+  T.cleanResidual = (s) => T.norm(s).replace(FILLER, '');
+  const bigrams = (s) => { s = T.norm(s); const out = new Set(s.length < 2 ? s : []); for (let i = 0; i < s.length - 1; i++) out.add(s.slice(i, i + 2)); return out; };
+  const minmax = (a) => { const lo = Math.min(...a), hi = Math.max(...a); return hi - lo < 1e-9 ? a.map(() => 0) : a.map((x) => (x - lo) / (hi - lo)); };
+  T.estMinutes = (d) => d.minutes ?? (d.methods.length ? d.methods.reduce((s, m) => s + (METHOD_MIN[m] || 10), 0) + 2 * d.ingredients.length : null);
+
+  T.check = (d, c) => {
+    const tags = d.tags || {}, v = c.value;
+    switch (c.kind) {
+      case 'scope': return d.scope === v;
+      case 'category': return d.category === v;
+      case 'region': return d.region.includes(v);
+      case 'include': return v.some((i) => d.ingredients.includes(i));
+      case 'exclude': return !v.some((i) => d.ingredients.includes(i));
+      case 'minutes': { const m = T.estMinutes(d); return m == null ? null : m <= v; }
+      case 'servings': return d.servings == null ? null : Math.abs(d.servings - v) <= 1;
+      case 'kcal': return d.nutrition ? d.nutrition.kcal <= v : null;
+      case 'texture': case 'flavor': case 'aroma': case 'intensity': return (tags[c.kind] || []).includes(v);
+      case 'method': return d.methods.includes(v);
+      case 'difficulty': return d.difficulty == null ? null : d.difficulty === v;
+      case 'dish': return d.id === v;
+      default:
+        if (c.kind.endsWith('_not')) { const k = c.kind.slice(0, -4); return !(tags[k] || []).includes(v) && !d.methods.includes(v); }
+        return null;
+    }
+  };
+
+  T.search = (text, extra = [], topK = 12) => {
+    const p = text ? T.parse(text) : { query: '', conds: [], ingredients: [], residual: '' };
+    const seenC = new Set();
+    const conds = [...p.conds, ...extra].filter((c) => { const k = c.kind + JSON.stringify(c.value); if (seenC.has(k)) return false; seenC.add(k); return true; });
+    const dishes = DATA.dishes;
+    const W = DATA.meta.weights.text;
+    const resid = T.cleanResidual(p.residual || '');
+    const qb = bigrams(resid);
+    const sText = minmax(dishes.map((d) => {
+      if (!text || !qb.size) return 0;
+      const db = bigrams(d.name + d.aliases.join('') + d.category + d.region + d.ingredients.join('') + Object.values(d.tags || {}).flat().join(''));
+      const nameHit = [d.name, ...d.aliases].some((n) => T.norm(text).includes(T.norm(n))) ? 1 : 0;
+      let inter = 0; qb.forEach((x) => { if (db.has(x)) inter++; });
+      return 0.6 * nameHit + 0.4 * inter / (qb.size || 1);
+    }));
+    // 每個「含某食材」條件算一次：命中核心食材 1、非核心 0.5，取平均（對應 search.py）
+    const groups = conds.filter((c) => c.kind === 'include').map((c) => new Set(c.value));
+    const hits = dishes.map((d) => d.ingredients.filter((i) => groups.some((g) => g.has(i))));
+    const sIng = minmax(dishes.map((d) => groups.length ? groups.reduce((s, g) => s + Math.max(0, ...d.ingredients.filter((i) => g.has(i)).map((i) => (d.coreSet.has(i) ? 1 : 0.5))), 0) / groups.length : 0));
+    let hard = conds.filter((c) => c.hard), soft = conds.filter((c) => !c.hard);
+    const relaxed = [];
+    const keepOf = () => dishes.map((d) => hard.every((c) => T.check(d, c) !== false));
+    let keep = keepOf();
+    while (keep.filter(Boolean).length < 3 && hard.length) { const x = hard.pop(); relaxed.push(x.text); soft.push({ ...x, hard: false }); keep = keepOf(); }
+    const pen = dishes.map((d) => soft.filter((c) => T.check(d, c) === false).length / (soft.length || 1));
+    const score = dishes.map((d, i) => W.text * sText[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
+      + 0.15 * soft.filter((c) => T.check(d, c) === true && c.kind !== 'dish').length / (soft.length || 1) - 1e-5 * i);
+    const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
+    const results = order.map((i) => {
+      const d = dishes[i], why = [], warn = [];
+      if (hits[i].length) why.push('含有 ' + hits[i].join('、'));
+      const ok = hard.filter((c) => T.check(d, c) === true).map((c) => c.text);
+      if (ok.length) why.push('符合：' + ok.join('、'));
+      soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
+      if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
+      return { ...d, score: +score[i].toFixed(4), parts: { text: sText[i], image: 0, ingredient: sIng[i], penalty: pen[i] }, why, warn };
+    });
+    let answer = '找不到符合條件的料理，試著減少條件或換個說法。';
+    if (results.length) {
+      const hs = conds.filter((c) => c.hard && c.kind !== 'dish').map((c) => c.text.replace('範圍：', ''));
+      answer = `找到 <b>${results.length} 攤</b>` + (hs.length ? `符合「${esc(hs.join('、'))}」的料理` : '相關料理');
+      const ss = conds.filter((c) => !c.hard && c.kind !== 'dish').map((c) => c.text);
+      if (ss.length) answer += `，${esc(ss.join('、'))} 的排在前面`;
+      answer += '。';
+    }
+    return { answer, parsed: p, relaxed, results };
+  };
+
+  /* ---------------- 冰箱食材 ---------------- */
+  T.fridge = (input, usePantry = true, maxMissing = 2) => {
+    const words = (Array.isArray(input) ? input : T.norm(input).replace(/[,，;；\s]/g, '、').split('、')).filter(Boolean);
+    const have = new Set(), mapped = [], unknown = [];
+    words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (T.norm(w) !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
+    const pantry = new Set(DATA.meta.pantry);
+    if (usePantry) pantry.forEach((x) => have.add(x));
+    const ready = [], almost = [];
+    DATA.dishes.forEach((d) => {
+      const core = d.core.filter((x) => !(usePantry && pantry.has(x)));
+      if (!core.length) return;
+      const missing = core.filter((x) => !have.has(x));
+      const got = d.ingredients.filter((x) => have.has(x) && !pantry.has(x));
+      if (!got.length) return;
+      const item = { ...d, have: got, missing, coverage: got.length / d.ingredients.length };
+      if (!missing.length) ready.push(item); else if (missing.length <= maxMissing) almost.push(item);
+    });
+    ready.sort((a, b) => b.have.length - a.have.length || b.coverage - a.coverage);
+    almost.sort((a, b) => a.missing.length - b.missing.length || b.coverage - a.coverage);
+    return { have: [...have].filter((x) => !pantry.has(x)), mapped, unknown, ready, almost };
+  };
+
+  /* ---------------- 食材相似（沒有 API 時的替代） ---------------- */
+  T.similarByIngredients = (d, k = 4, sameScope = true) => {
+    const a = new Set(d.core);
+    return DATA.dishes.filter((x) => x.id !== d.id && (!sameScope || x.scope === d.scope))
+      .map((x) => { const b = new Set(x.core); let inter = 0; a.forEach((i) => { if (b.has(i)) inter++; }); return { x, s: inter / (new Set([...a, ...b]).size || 1) + (x.category === d.category ? 0.15 : 0) }; })
+      .sort((p, q) => q.s - p.s).slice(0, k).map((p) => p.x);
+  };
+
+  /* ---------------- API ---------------- */
+  T.post = async (path, fields) => {
+    const fd = new FormData();
+    Object.entries(fields).forEach(([k, v]) => { if (v != null) fd.append(k, v); });
+    const r = await fetch(T.api() + path, { method: 'POST', body: fd });
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  };
+  T.get = async (path) => { const r = await fetch(T.api() + path); if (!r.ok) throw new Error(r.status); return r.json(); };
+
+  /* ---------------- 結果卡片 ---------------- */
+  T.tagList = (d, n = 4) => Object.values(d.tags || {}).flat().slice(0, n).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+  T.whyList = (r) => `<ul class="why">${(r.why || []).map((w) => `<li>✓ ${esc(w)}</li>`).join('')}${(r.warn || []).map((w) => `<li class="w">! ${esc(w)}</li>`).join('')}</ul>`;
+  T.metaLine = (d) => [d.category, d.main_method, T.estMinutes(d) != null ? `約 ${Math.round(T.estMinutes(d))} 分鐘${d.minutes == null ? '（估）' : ''}` : null, d.difficulty].filter(Boolean).map(esc).join(' · ');
+})();

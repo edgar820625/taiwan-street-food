@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+data/tsfe.sqlite
+data/raw/
+data/images/
+data/embeddings/
+data/nutrition/*.csv
+!data/nutrition/mapping.csv
+data/nutrition/usda/
+data/eval/report.md
+.DS_Store

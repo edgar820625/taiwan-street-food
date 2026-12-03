@@ -1,0 +1,391 @@
+"""檢索與排序：文字、圖片、混合查詢，加上冰箱食材推薦與外觀相似搜尋。
+
+score = w_t·s_text + w_i·s_image + w_g·s_ingredient − w_c·penalty
+- 每個分數都先在候選集合內做 min-max 正規化
+- s_text  = 0.5 × (查詢 ↔ 食譜文字) + 0.5 × (查詢 ↔ 料理照片)
+- s_image = 0.8 × (照片 ↔ 料理照片) + 0.2 × (照片 ↔ 食譜文字)
+- s_ingredient = 查詢食材在料理食材中的命中比例（核心食材權重 1，其他 0.5）
+- penalty = 未滿足的軟條件比例
+沒有建立向量（還沒跑 embedding.build）時，文字分數改用字元二元組相似度，方便離線測試與網站展示。
+"""
+from __future__ import annotations
+
+import csv
+import re
+import sqlite3
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import analysis, config, nlqa
+from .db import split
+from .lexicon import Lexicon, load, norm
+
+
+@dataclass
+class Dish:
+    id: str
+    name: str
+    category: str
+    scope: str
+    region: str
+    aliases: list[str]
+    ingredients: list[str]
+    core: set[str]
+    methods: list[str] = field(default_factory=list)
+    main_method: str | None = None
+    minutes: float | None = None
+    servings: float | None = None
+    difficulty: str | None = None
+    tags: dict[str, list[str]] = field(default_factory=dict)
+    nutrition: dict | None = None
+
+
+@dataclass
+class DishResult:
+    id: str
+    name: str
+    category: str
+    scope: str
+    region: str
+    score: float
+    parts: dict[str, float]
+    why: list[str]
+    warn: list[str]
+    main_method: str | None
+    minutes: float | None
+    difficulty: str | None
+    tags: dict[str, list[str]]
+    matched_ingredients: list[str]
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class SearchResponse:
+    answer: str
+    parsed: dict
+    relaxed: list[str]
+    results: list[DishResult]
+
+    def to_dict(self):
+        return {"answer": self.answer, "parsed": self.parsed, "relaxed": self.relaxed,
+                "results": [r.to_dict() for r in self.results]}
+
+
+FILLER = re.compile(r"我想找|我想要|我想|想要|想吃|有沒有|請問|推薦|適合|含有|而且|還有|製作時間|時間|一道|可以|的|吃|找|和|跟|與|或|[，。、,.!?！？\s]")
+
+
+def clean_residual(s: str) -> str:
+    return FILLER.sub("", norm(s))
+
+
+def bigrams(s: str) -> set[str]:
+    s = norm(s)
+    return {s[i:i + 2] for i in range(len(s) - 1)} | (set(s) if len(s) < 2 else set())
+
+
+def minmax(x: np.ndarray) -> np.ndarray:
+    if x.size == 0:
+        return x
+    lo, hi = float(x.min()), float(x.max())
+    return np.zeros_like(x) if hi - lo < 1e-9 else (x - lo) / (hi - lo)
+
+
+def guess_methods(name: str) -> list[str]:
+    """沒有食譜時，從料理名稱猜做法（只給網站與測試用）。"""
+    hints = {"炸": "炸", "酥": "炸", "煎": "煎", "炒": "炒", "蒸": "蒸", "滷": "滷", "燉": "燉", "烤": "烤", "燒": "烤",
+             "涼拌": "涼拌", "湯": "煮", "羹": "煮", "粥": "煮", "鍋": "煮", "麵": "煮", "冰": "免開火", "茶": "免開火"}
+    out = []
+    for k, m in hints.items():
+        if k in name and m not in out:
+            out.append(m)
+    return out
+
+
+class Engine:
+    def __init__(self, con: sqlite3.Connection | None = None, model: str = config.DEFAULT_MODEL,
+                 seed_csv: Path | None = None, lexicon: Lexicon | None = None):
+        self.lx = lexicon or load()
+        self.model = model
+        self.dishes: list[Dish] = self._load(con, seed_csv)
+        self.by_id = {d.id: d for d in self.dishes}
+        self.names: dict[str, str] = {}
+        for d in self.dishes:
+            for n in [d.name] + d.aliases:
+                self.names.setdefault(n, d.id)
+        self.vec = self._load_vectors()
+        self._encoder = None
+
+    # ---------- 載入 ----------
+    def _load(self, con, seed_csv) -> list[Dish]:
+        if con is not None and con.execute("SELECT count(*) FROM recipe").fetchone()[0] > 0:
+            return self._load_db(con)
+        out = []
+        with open(seed_csv or config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                ings = split(r["ingredients"])
+                methods = guess_methods(r["name"])
+                out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]),
+                                ings, {i for i in ings if i not in config.PANTRY and self.lx.group.get(i) != "調味料"}, methods,
+                                analysis.main_method(methods),
+                                tags=analysis.auto_tags(r["name"], ings, "", methods)))
+        return out
+
+    def _load_db(self, con) -> list[Dish]:
+        out = []
+        for r in con.execute("SELECT * FROM dish"):
+            stats = con.execute("SELECT name, is_core FROM dish_ingredient_stat WHERE dish_id=? ORDER BY ratio DESC", (r["id"],)).fetchall()
+            ings = [s["name"] for s in stats] or split(r["seed_ingredients"])
+            core = {s["name"] for s in stats if s["is_core"]} or set(split(r["seed_ingredients"]))
+            methods = [m[0] for m in con.execute(
+                "SELECT method, count(*) c FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=? GROUP BY method ORDER BY c DESC", (r["id"],))]
+            tags: dict[str, list[str]] = {}
+            for t in con.execute("SELECT kind, tag FROM dish_tag WHERE dish_id=?", (r["id"],)):
+                tags.setdefault(t["kind"], []).append(t["tag"])
+            n = con.execute("SELECT * FROM dish_nutrition WHERE dish_id=?", (r["id"],)).fetchone()
+            out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]), ings, core,
+                            methods, r["main_method"], r["minutes_median"], r["servings_median"], r["difficulty"], tags,
+                            dict(n) if n else None))
+        return out
+
+    def _load_vectors(self) -> dict | None:
+        d = config.EMB_DIR / self.model
+        if not (d / "recipe_text.npy").exists():
+            return None
+        import json
+        v = {k: np.load(d / f"{k}.npy") for k in ("recipe_text", "photo")}
+        meta = json.loads((d / "ids.json").read_text(encoding="utf-8"))
+        v["recipe_dish"] = np.array(meta["recipe_dish"])
+        v["photo_dish"] = np.array(meta["photo_dish"])
+        return v
+
+    def encoder(self):
+        if self._encoder is None:
+            from .embedding import Encoder
+            self._encoder = Encoder(self.model)
+        return self._encoder
+
+    # ---------- 分數 ----------
+    def _dish_max(self, sims: np.ndarray, owners: np.ndarray) -> np.ndarray:
+        out = np.full(len(self.dishes), -1.0)
+        idx = {d.id: i for i, d in enumerate(self.dishes)}
+        for s, o in zip(sims, owners):
+            i = idx.get(str(o))
+            if i is not None and s > out[i]:
+                out[i] = s
+        out[out < -0.5] = 0
+        return out
+
+    def text_scores(self, text: str) -> np.ndarray:
+        if self.vec is not None and text:
+            q = self.encoder().text([text])[0]
+            a = self._dish_max(self.vec["recipe_text"] @ q, self.vec["recipe_dish"])
+            b = self._dish_max(self.vec["photo"] @ q, self.vec["photo_dish"])
+            return config.TEXT_MIX[0] * a + config.TEXT_MIX[1] * b
+        qb = bigrams(clean_residual(text))
+        if not qb:
+            return np.zeros(len(self.dishes))
+        out = []
+        for d in self.dishes:
+            db = bigrams(d.name + "".join(d.aliases) + d.category + "".join(d.ingredients))
+            name_hit = 1.0 if any(norm(n) in norm(text) for n in [d.name] + d.aliases) else 0.0
+            out.append(0.6 * name_hit + 0.4 * (len(qb & db) / (len(qb) or 1)))
+        return np.array(out)
+
+    def image_scores(self, image) -> np.ndarray:
+        if self.vec is None:
+            raise RuntimeError("還沒有建立向量，請先執行 python -m tsfe run embedding.build")
+        q = self.encoder().image([image])[0]
+        a = self._dish_max(self.vec["photo"] @ q, self.vec["photo_dish"])
+        b = self._dish_max(self.vec["recipe_text"] @ q, self.vec["recipe_dish"])
+        return config.IMAGE_MIX[0] * a + config.IMAGE_MIX[1] * b
+
+    def ingredient_scores(self, groups: list[list[str]]) -> tuple[np.ndarray, list[list[str]]]:
+        """每個「含某食材」條件算一次：命中核心食材得 1、非核心得 0.5，取平均。
+        所以「含海鮮」的料理不會因為放了三種海鮮就排在只有牡蠣的蚵仔煎前面。"""
+        if not groups:
+            return np.zeros(len(self.dishes)), [[] for _ in self.dishes]
+        scores, hits = [], []
+        for d in self.dishes:
+            total, got = 0.0, []
+            for g in groups:
+                gs = set(g)
+                h = [i for i in d.ingredients if i in gs]
+                got += [i for i in h if i not in got]
+                total += max((1.0 if i in d.core else 0.5 for i in h), default=0.0)
+            scores.append(total / len(groups))
+            hits.append(got)
+        return np.array(scores, dtype=float), hits
+
+    # ---------- 條件 ----------
+    @staticmethod
+    def check(d: Dish, c: nlqa.Cond) -> bool | None:
+        """True 符合、False 不符合、None 資料不足無法判斷。"""
+        k, v = c.kind, c.value
+        tags = d.tags or {}
+        if k == "scope":
+            return d.scope == v
+        if k == "category":
+            return d.category == v
+        if k == "region":
+            return v in d.region
+        if k == "include":
+            return any(i in d.ingredients for i in v)
+        if k == "exclude":
+            return not any(i in d.ingredients for i in v)
+        if k == "minutes":
+            if d.minutes is None:
+                est = sum(analysis.METHOD_MINUTES.get(m, 10) for m in d.methods) + analysis.PREP_PER_INGREDIENT * len(d.ingredients) if d.methods else None
+                return None if est is None else est <= v
+            return d.minutes <= v
+        if k == "servings":
+            return None if d.servings is None else abs(d.servings - v) <= 1
+        if k == "kcal":
+            return None if not d.nutrition else d.nutrition["kcal"] <= v
+        if k in ("texture", "flavor", "aroma", "intensity"):
+            return v in tags.get(k, [])
+        if k.endswith("_not"):
+            return v not in tags.get(k[:-4], []) and v not in d.methods
+        if k == "method":
+            return v in d.methods
+        if k == "difficulty":
+            return None if d.difficulty is None else d.difficulty == v
+        if k == "dish":
+            return d.id == v
+        return None
+
+    # ---------- 主入口 ----------
+    def search(self, text: str = "", image=None, filters: list[nlqa.Cond] | None = None, top_k: int = 12) -> SearchResponse:
+        parsed = nlqa.parse(text, self.lx, self.names) if text else nlqa.Parsed(query="")
+        conds = parsed.conds + list(filters or [])
+        mode = "hybrid" if text and image is not None else "image" if image is not None else "text"
+        w = config.WEIGHTS[mode]
+        s_text = minmax(self.text_scores(parsed.residual if parsed.conds else text)) if text else np.zeros(len(self.dishes))
+        s_img = minmax(self.image_scores(image)) if image is not None else np.zeros(len(self.dishes))
+        raw_ing, hits = self.ingredient_scores([c.value for c in conds if c.kind == "include"])
+        s_ing = minmax(raw_ing)
+        dish_boost = np.array([1.0 if any(c.kind == "dish" and c.value == d.id for c in conds) else 0.0 for d in self.dishes])
+
+        hard = [c for c in conds if c.hard]
+        soft = [c for c in conds if not c.hard]
+        relaxed: list[str] = []
+        keep = self._apply_hard(hard)
+        while keep.sum() < config.RELAX_BELOW and hard:
+            dropped = hard.pop()          # 由後往前放寬，最後抽到的條件最先放寬
+            relaxed.append(dropped.text)
+            soft.append(nlqa.Cond(dropped.kind, dropped.value, False, dropped.text))
+            keep = self._apply_hard(hard)
+
+        penalty = np.array([sum(1 for c in soft if self.check(d, c) is False) / (len(soft) or 1) for d in self.dishes])
+        soft_ok = np.array([sum(1 for c in soft if c.kind != "dish" and self.check(d, c) is True) / (len(soft) or 1) for d in self.dishes])
+        tie = -1e-5 * np.arange(len(self.dishes))   # 同分時，清單前面的經典小吃優先
+        score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.15 * soft_ok + tie
+        order = [i for i in np.argsort(-score) if keep[i]][:top_k]
+        results = [self._explain(i, score, s_text, s_img, s_ing, penalty, hits[i], hard, soft) for i in order]
+        return SearchResponse(self._answer(parsed, conds, results, relaxed), parsed.to_dict(), relaxed, results)
+
+    def _apply_hard(self, hard: list[nlqa.Cond]) -> np.ndarray:
+        keep = np.ones(len(self.dishes), dtype=bool)
+        for i, d in enumerate(self.dishes):
+            for c in hard:
+                if self.check(d, c) is False:
+                    keep[i] = False
+                    break
+        return keep
+
+    def _explain(self, i, score, s_text, s_img, s_ing, penalty, hit, hard, soft) -> DishResult:
+        d = self.dishes[i]
+        why, warn = [], []
+        if hit:
+            why.append("含有 " + "、".join(hit))
+        ok = [c.text for c in hard if self.check(d, c)]
+        if ok:
+            why.append("符合：" + "、".join(ok))
+        for c in soft:
+            r = self.check(d, c)
+            if r is False:
+                warn.append(f"不符合軟條件：{c.text}")
+            elif r is None and c.kind in ("servings", "minutes", "kcal"):
+                warn.append(f"{c.text}：資料不足，無法確認")
+        if s_text[i] > 0.6 and not hit:
+            why.append("文字描述相符")
+        if s_img[i] > 0.6:
+            why.append("外觀與照片相似")
+        return DishResult(d.id, d.name, d.category, d.scope, d.region, round(float(score[i]), 4),
+                          {"text": round(float(s_text[i]), 3), "image": round(float(s_img[i]), 3),
+                           "ingredient": round(float(s_ing[i]), 3), "penalty": round(float(penalty[i]), 3)},
+                          why, warn, d.main_method, d.minutes, d.difficulty, d.tags, hit)
+
+    @staticmethod
+    def _answer(parsed, conds, results, relaxed) -> str:
+        if not results:
+            return "找不到符合條件的料理，試著減少條件或換個說法。"
+        parts = [c.text.replace("範圍：", "").replace("含", "含") for c in conds if c.hard and c.kind != "dish"]
+        head = f"找到 {len(results)} 道" + ("符合「" + "、".join(parts) + "」的料理" if parts else "相關料理")
+        if relaxed:
+            head += "（已放寬：" + "、".join(relaxed) + "）"
+        soft = [c.text for c in conds if not c.hard and c.kind != "dish"]
+        if soft:
+            head += "，" + "、".join(soft) + " 的排在前面"
+        return head + "。"
+
+    # ---------- 冰箱食材 ----------
+    def fridge(self, have_text: str | list[str], use_pantry: bool = True, max_missing: int = 2) -> dict:
+        words = have_text if isinstance(have_text, list) else [w for w in norm(have_text).replace(",", "、").split("、") if w]
+        have, mapped, unknown = set(), [], []
+        for w in words:
+            c = self.lx.canon(w)
+            if c:
+                have.add(c)
+                if norm(w) != c:
+                    mapped.append(f"{w} → {c}")
+            else:
+                unknown.append(w)
+        if use_pantry:
+            have |= config.PANTRY
+        ready, almost = [], []
+        for d in self.dishes:
+            core = d.core - (config.PANTRY if use_pantry else set())
+            if not core:
+                continue
+            missing = sorted(core - have)
+            got = [i for i in d.ingredients if i in have and i not in config.PANTRY]
+            if not got:
+                continue
+            item = {"id": d.id, "name": d.name, "category": d.category, "have": got, "missing": missing,
+                    "coverage": round(len(got) / len(d.ingredients), 3)}
+            if not missing:
+                ready.append(item)
+            elif len(missing) <= max_missing and len(got) >= 1:
+                almost.append(item)
+        ready.sort(key=lambda x: (-len(x["have"]), -x["coverage"]))
+        almost.sort(key=lambda x: (len(x["missing"]), -x["coverage"]))
+        return {"have": sorted(have - config.PANTRY), "mapped": mapped, "unknown": unknown, "ready": ready, "almost": almost}
+
+    # ---------- 外觀相似 ----------
+    def visual(self, image, scope: str | None = "台灣小吃", top_k: int = 6) -> dict:
+        s = self.image_scores(image)
+        order = list(np.argsort(-s))
+        first, second = order[0], order[1]
+        guess = self.dishes[first]
+        exclude_self = s[first] - s[second] >= config.VISUAL_EXCLUDE_MARGIN
+        per_cat: dict[str, int] = {}
+        out = []
+        for i in order:
+            d = self.dishes[i]
+            if exclude_self and i == first:
+                continue
+            if scope and d.scope != scope:
+                continue
+            if per_cat.get(d.category, 0) >= config.VISUAL_SAME_CATEGORY_CAP:
+                continue
+            per_cat[d.category] = per_cat.get(d.category, 0) + 1
+            shared = sorted((d.core & guess.core) - config.PANTRY)
+            out.append({"id": d.id, "name": d.name, "category": d.category, "score": round(float(s[i]), 4), "shared": shared})
+            if len(out) >= top_k:
+                break
+        return {"guess": {"id": guess.id, "name": guess.name, "score": round(float(s[first]), 4)},
+                "excluded_self": bool(exclude_self), "results": out}

@@ -1,0 +1,156 @@
+"""食譜步驟與料理特徵的規則式分析（不需要模型，可單元測試）。
+
+- 步驟：火候、器具、時間
+- 食譜：製作方式（12 種）、總時間估計、份數
+- 料理：難易度、口感、風味、香氣、清淡／濃郁
+規則先自動標註，再由人工確認（dish_tag.source = manual）。
+"""
+from __future__ import annotations
+
+import re
+
+from . import config
+from .lexicon import norm
+
+HEAT = ["大火", "中大火", "中火", "中小火", "小火", "微火"]
+TOOLS = ["平底鍋", "炒鍋", "湯鍋", "電鍋", "蒸籠", "烤箱", "氣炸鍋", "微波爐", "壓力鍋", "砂鍋", "鑄鐵鍋", "果汁機", "調理機"]
+METHOD_WORDS = {
+    "氣炸": ["氣炸"],
+    "炸": ["油炸", "下鍋炸", "炸至", "炸到", "酥炸", "炸熟", "回炸", "入鍋炸"],
+    "煎": ["煎", "乾煎"],
+    "炒": ["炒", "爆香", "拌炒", "快炒"],
+    "蒸": ["蒸", "電鍋"],
+    "煮": ["煮", "熬", "滾"],
+    "燙": ["汆燙", "燙", "川燙"],
+    "滷": ["滷"],
+    "燉": ["燉", "燜", "煨"],
+    "烤": ["烤", "炙燒", "烘"],
+    "涼拌": ["涼拌", "拌勻", "冰鎮"],
+}
+NO_COOK_HINT = ["不需開火", "免開火", "直接拌", "冷藏即可"]
+
+DUR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:~|～|-|到)?\s*(\d+(?:\.\d+)?)?\s*(小時|分鐘|分|秒)")
+
+
+def norm_steps(steps: list[str]) -> list[str]:
+    return [re.sub(r"^\s*(\d+[.、)]|步驟\s*\d+[:：]?)\s*", "", s).strip() for s in steps if s.strip()]
+
+
+def step_meta(text: str) -> dict:
+    t = norm(text)
+    heat = next((h for h in HEAT if h in t), None)
+    tool = next((x for x in TOOLS if x in t), None)
+    minutes = 0.0
+    for a, b, unit in DUR_RE.findall(t):
+        v = (float(a) + float(b)) / 2 if b else float(a)
+        minutes += v * 60 if unit == "小時" else v / 60 if unit == "秒" else v
+    return {"heat": heat, "tool": tool, "minutes": minutes or None}
+
+
+def methods_of(steps: list[str]) -> list[str]:
+    text = norm(" ".join(steps))
+    found = []
+    for m, words in METHOD_WORDS.items():
+        if any(w in text for w in words):
+            if m == "炸" and "氣炸" in found and not any(w in text.replace("氣炸", "") for w in words):
+                continue
+            found.append(m)
+    if not found or any(h in text for h in NO_COOK_HINT):
+        if not any(m in found for m in ("炸", "氣炸", "煎", "炒", "蒸", "煮", "燙", "滷", "燉", "烤")):
+            found = [m for m in found if m == "涼拌"] + ["免開火"]
+    return found
+
+
+def main_method(methods: list[str]) -> str | None:
+    """主要做法：依「最能代表成品樣貌」的優先順序挑一個。"""
+    order = ["炸", "氣炸", "烤", "滷", "燉", "蒸", "煎", "炒", "燙", "煮", "涼拌", "免開火"]
+    return next((m for m in order if m in methods), None)
+
+
+def parse_iso_duration(s: str) -> float | None:
+    m = re.fullmatch(r"P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?", (s or "").strip())
+    if not m or not any(m.groups()):
+        return None
+    return int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
+
+
+def parse_servings(s: str) -> float | None:
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:~|-|～)?\s*(\d+(?:\.\d+)?)?", norm(s or ""))
+    if not m:
+        return None
+    a, b = float(m.group(1)), m.group(2)
+    return (a + float(b)) / 2 if b else a
+
+
+# 沒標時間時的估計（分鐘，初始值）
+METHOD_MINUTES = {"炸": 15, "氣炸": 15, "煎": 10, "炒": 8, "蒸": 25, "煮": 15, "燙": 5, "滷": 60, "燉": 90, "烤": 25, "涼拌": 5, "免開火": 5}
+PREP_PER_INGREDIENT = 2
+
+
+def estimate_minutes(steps: list[str], methods: list[str], n_ingredients: int) -> float:
+    explicit = sum(step_meta(s)["minutes"] or 0 for s in steps)
+    if explicit:
+        return explicit + PREP_PER_INGREDIENT * n_ingredients
+    return sum(METHOD_MINUTES.get(m, 10) for m in methods) + PREP_PER_INGREDIENT * n_ingredients
+
+
+def difficulty(minutes: float | None, n_steps: int, n_ingredients: int, methods: list[str]) -> str:
+    """點數制：時間、步驟數、食材數、費工做法各加分。"""
+    pts = 0
+    m = minutes or 0
+    pts += 0 if m <= 30 else 1 if m <= 90 else 2
+    pts += 0 if n_steps <= 6 else 1 if n_steps <= 12 else 2
+    pts += 0 if n_ingredients <= 8 else 1
+    pts += 1 if any(x in methods for x in ("炸", "滷", "燉")) else 0
+    return "簡單" if pts <= 1 else "中等" if pts <= 3 else "費工"
+
+
+# ---------------- 口感、風味 ----------------
+TEXTURE_RULES = {
+    "脆": ["酥脆", "脆", "爽脆", "炸"],
+    "酥": ["酥", "千層", "起酥"],
+    "軟": ["軟", "鬆軟", "綿軟"],
+    "滑嫩": ["滑嫩", "嫩", "滑順", "豆腐", "蒸蛋"],
+    "Q彈": ["Q彈", "Q", "彈牙", "地瓜粉", "粉圓", "珍珠", "波霸", "芋圓", "貢丸", "魚漿"],
+    "黏糯": ["糯米", "麻糬", "黏", "糯"],
+    "綿密": ["綿密", "芋泥", "紅豆沙", "綠豆沙"],
+    "有嚼勁": ["嚼勁", "筋道", "牛腱", "魷魚", "麵條"],
+    "多汁": ["多汁", "爆汁", "湯汁", "皮凍"],
+    "濃稠": ["勾芡", "羹", "濃稠", "太白粉水"],
+}
+FLAVOR_RULES = {
+    "甜": ["糖", "蜂蜜", "煉乳", "麥芽", "甜"],
+    "鹹": ["醬油", "鹽", "鹹"],
+    "酸": ["醋", "檸檬", "酸菜", "酸"],
+    "辣": ["辣椒", "辣油", "豆瓣醬", "咖哩", "辣"],
+    "苦": ["苦瓜", "苦茶", "苦"],
+    "麻": ["花椒", "麻辣"],
+    "鮮": ["蝦", "蛤蜊", "牡蠣", "干貝", "柴魚", "魚", "高湯", "花枝", "小卷"],
+}
+AROMA_RULES = {
+    "蒜香": ["蒜頭", "蒜泥", "蒜酥"], "蔥香": ["蔥", "紅蔥頭", "油蔥酥"], "麻油香": ["麻油"],
+    "九層塔香": ["九層塔"], "酒香": ["米酒", "紹興", "酒釀", "高粱"], "藥膳": ["當歸", "枸杞", "紅棗", "人蔘", "四神"],
+    "滷香": ["八角", "滷"], "沙茶": ["沙茶"], "咖哩": ["咖哩"], "炭烤香": ["炭烤", "烤"],
+    "奶香": ["奶油", "牛奶", "起司", "鮮奶"], "茶香": ["紅茶", "綠茶", "烏龍", "四季春", "茶"], "發酵": ["泡菜", "臭豆腐", "腐乳", "味噌", "豆豉", "紅糟"],
+}
+RICH_HINT = ["炸", "滷", "燉", "爌", "豬油", "奶油", "勾芡", "麻辣"]
+LIGHT_HINT = ["清蒸", "清燉", "汆燙", "涼拌", "清湯", "白斬"]
+
+
+def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str]) -> dict[str, list[str]]:
+    blob = norm(name + " " + " ".join(ingredients) + " " + steps_text + " " + " ".join(methods))
+
+    def pick(rules: dict[str, list[str]], limit: int) -> list[str]:
+        scored = [(sum(blob.count(w) for w in ws), tag) for tag, ws in rules.items()]
+        return [t for s, t in sorted(scored, key=lambda x: -x[0]) if s > 0][:limit]
+
+    rich = sum(blob.count(w) for w in RICH_HINT)
+    light = sum(blob.count(w) for w in LIGHT_HINT)
+    intensity = ["濃郁"] if rich > light else ["清淡"] if light > rich else []
+    return {"texture": pick(TEXTURE_RULES, 3), "flavor": pick(FLAVOR_RULES, 3),
+            "aroma": pick(AROMA_RULES, 2), "intensity": intensity}
+
+
+assert set(TEXTURE_RULES) == set(config.TEXTURES)
+assert set(FLAVOR_RULES) == set(config.FLAVORS)
+assert set(AROMA_RULES) == set(config.AROMAS)

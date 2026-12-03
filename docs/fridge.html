@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冰箱食材推薦｜台灣小吃誌</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
+</head>
+<body>
+<section class="hero" id="hero"><div class="inner" style="padding-top:44px;padding-bottom:36px">
+  <div class="k cyan">冰箱食材推薦</div>
+  <h1 style="margin-bottom:0">冰箱裡有什麼？<span class="glow yellow">就煮什麼。</span></h1>
+</div></section>
+<main class="wrap"><div class="two" style="display:grid;grid-template-columns:420px 1fr;gap:40px;align-items:start">
+  <section class="box" aria-label="我有的食材" style="display:flex;flex-direction:column;gap:18px">
+    <label style="display:flex;flex-direction:column;gap:8px"><span class="k">手動輸入（以「、」分隔）</span>
+      <input type="text" id="have" value="蚵仔、雞蛋、番薯粉、小白菜、麵粉、青蔥"></label>
+    <div class="notice" id="mapnote" aria-live="polite"></div>
+    <div id="groups" style="display:flex;flex-direction:column;gap:14px"></div>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;padding-top:12px;border-top:1px solid var(--line)" class="muted">
+      <input type="checkbox" id="pantry" checked style="width:20px;height:20px;accent-color:#36E2D6;margin-top:2px"><span>常備食材視為已有：鹽、糖、醬油、米酒、醋、胡椒、食用油、水</span></label>
+    <button type="button" class="btn" id="go" style="font-size:17px">推薦料理</button>
+  </section>
+  <section aria-label="推薦結果" style="display:flex;flex-direction:column;gap:30px" id="out"></section>
+</div></main>
+<script src="assets/app.js"></script>
+<script>
+(async function () {
+  const T = TSF, $ = T.$, esc = T.esc;
+  T.chrome('冰箱食材');
+  $('#hero').insertAdjacentHTML('afterbegin', T.heroArt().replace('class="hero-art"', 'class="hero-art" style="opacity:.5"'));
+  const D = await T.load();
+  const G = [['海鮮水產', ['牡蠣', '蝦仁', '花枝', '蛤蜊', '魷魚', '虱目魚']], ['肉類', ['豬肉', '豬絞肉', '雞肉', '雞腿', '牛肉', '鴨肉']], ['蛋與豆製品', ['雞蛋', '皮蛋', '鹹蛋黃', '豆腐', '豆乾']],
+    ['蔬菜', ['小白菜', '高麗菜', '韭菜', '蔥', '大白菜', '洋蔥', '番茄', '竹筍']], ['穀物與澱粉', ['地瓜粉', '麵粉', '在來米', '糯米', '白米', '麵條', '米粉']]];
+  $('#groups').innerHTML = G.map(([g, xs]) => `<div><p class="k" style="margin:0 0 8px">${g}</p><div class="tags">${xs.map((x) => `<button type="button" class="chip" data-v="${x}" aria-pressed="false">${x}</button>`).join('')}</div></div>`).join('');
+  const words = () => $('#have').value.split(/[、,，\s]+/).filter(Boolean);
+  function sync() {
+    const have = new Set(words().map((w) => T.canon(w)).filter(Boolean));
+    document.querySelectorAll('#groups .chip').forEach((b) => b.setAttribute('aria-pressed', String(have.has(b.dataset.v))));
+  }
+  $('#groups').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const v = b.dataset.v; let ws = words();
+    if (b.getAttribute('aria-pressed') === 'true') ws = ws.filter((w) => T.canon(w) !== v); else ws.push(v);
+    $('#have').value = ws.join('、'); run();
+  });
+  const item = (x, i, miss) => `<a class="card" href="dish.html?id=${x.id}" style="flex-direction:row;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px">
+      <div style="width:120px;flex:none">${T.ph(i, '料理照片')}</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+      <span class="glow yellow" style="font-size:13px;font-weight:900">No.${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(x.name)}</span>
+      <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}</span>${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
+  function run() {
+    sync();
+    const r = T.fridge($('#have').value, $('#pantry').checked);
+    $('#mapnote').innerHTML = (r.mapped.length ? '已對應：' + esc(r.mapped.join('、')) : '輸入的食材都是標準名稱') +
+      (r.unknown.length ? `<br><span class="pink">「${esc(r.unknown.join('」「'))}」無法辨識，請改寫或從下方勾選</span>` : '');
+    $('#out').innerHTML = `<div><div class="sec"><h2 class="glow cyan">可以直接做</h2><span class="muted" style="font-size:14px">核心食材全部具備，依你有的食材涵蓋比例排序（${r.ready.length} 道）</span></div>
+      <div class="grid2">${r.ready.slice(0, 10).map((x, i) => item(x, i, false)).join('') || '<p class="muted">還沒有。再加幾樣食材試試。</p>'}</div></div>
+      <div><div class="sec pink"><h2 class="glow pink">還差一點</h2><span class="muted" style="font-size:14px">缺 1～2 樣核心食材（${r.almost.length} 道）</span></div>
+      <div class="grid2">${r.almost.slice(0, 10).map((x, i) => item(x, i + 10, true)).join('') || '<p class="muted">沒有。</p>'}</div></div>`;
+  }
+  $('#go').addEventListener('click', run);
+  $('#have').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+  $('#pantry').addEventListener('change', run);
+  run();
+})();
+</script>
+</body>
+</html>

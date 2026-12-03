@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外觀相似搜尋｜台灣小吃誌</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
+</head>
+<body>
+<section class="hero" id="hero"><div class="inner two" style="max-width:1216px;display:grid;grid-template-columns:260px 1fr auto;gap:36px;align-items:center">
+  <label class="ph" id="drop" style="cursor:pointer;border-color:var(--cyan);box-shadow:0 0 18px rgba(54,226,214,.3)">
+    <span id="drop-text">點這裡上傳料理照片</span><input type="file" id="file" accept="image/*" class="sr"></label>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <span class="k cyan">外觀相似搜尋 · 這張照片最可能是</span>
+    <div style="display:flex;align-items:baseline;gap:18px;flex-wrap:wrap"><span class="glow yellow" id="guess" style="font-size:64px;font-weight:900;line-height:1">？</span><a id="guess-link" href="#" style="font-weight:700;display:none">查看食譜與營養 →</a></div>
+    <span class="muted" style="font-size:14px;max-width:620px">第 1 名明顯高於第 2 名時，會從下方清單排除它本身；分數差距不夠大時，不排除任何料理。同一分類最多列 4 道。</span>
+    <div class="frow"><span class="k" style="width:auto">範圍</span><button type="button" class="chip" data-s="台灣小吃" aria-pressed="true">台灣小吃</button><button type="button" class="chip" data-s="" aria-pressed="false">全部</button></div>
+  </div>
+  <div></div>
+</div></section>
+<main class="wrap">
+  <div id="note"></div>
+  <h2 class="h" style="border-top:1px solid var(--line);padding-top:16px">外觀相似的其他台灣料理</h2>
+  <div class="grid3" id="out"></div>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(async function () {
+  const T = TSF, $ = T.$, esc = T.esc;
+  T.chrome('外觀相似');
+  $('#hero').insertAdjacentHTML('afterbegin', T.heroArt().replace('class="hero-art"', 'class="hero-art" style="opacity:.45"'));
+  const D = await T.load();
+  let scope = '台灣小吃', file = null, preview = '';
+  const card = (x, i) => `<a class="card" href="dish.html?id=${x.id}"><div class="grid2" style="gap:6px">${T.ph(0, '你的照片', '', preview)}${T.ph(i + 1, '最相似照片', '', x.photo || '')}</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></div>
+      <ul class="why"><li>✓ ${x.score != null ? '外觀相似（' + x.score.toFixed(3) + '）' : '同類料理'}</li><li>✓ 共有主要食材：${esc((x.shared || []).join('、') || '—')}</li></ul></a>`;
+
+  function demo() {
+    // 沒有 API：示範畫面用「肉圓」與食材相近的料理代替，並說明需要後端
+    $('#note').innerHTML = `<p class="notice warn" style="margin-bottom:24px">外觀相似需要 CLIP 模型比對照片，必須連接後端 API（右上角「設定」）。下面先用「肉圓」示範版面，清單是依核心食材相近程度排的，不是照片相似度。</p>`;
+    const base = D.dishes.find((d) => d.name === '肉圓');
+    $('#guess').textContent = base.name; $('#guess-link').href = 'dish.html?id=' + base.id; $('#guess-link').style.display = '';
+    const sims = T.similarByIngredients(base, 6, scope === '台灣小吃').map((x) => ({ ...x, score: null, shared: x.core.filter((i) => base.core.includes(i)) }));
+    $('#out').innerHTML = sims.map(card).join('');
+  }
+  async function run() {
+    if (!file || !T.api()) return demo();
+    $('#note').innerHTML = '<p class="muted">比對中…</p>';
+    try {
+      const r = await T.post('/api/visual', { image: file, scope });
+      $('#note').innerHTML = r.excluded_self ? '' : '<p class="notice" style="margin-bottom:24px">第 1 名與第 2 名分數接近，未排除任何料理。</p>';
+      $('#guess').textContent = r.guess.name; $('#guess-link').href = 'dish.html?id=' + r.guess.id; $('#guess-link').style.display = '';
+      $('#out').innerHTML = r.results.map((x, i) => card({ ...(D.byId[x.id] || {}), ...x }, i)).join('');
+    } catch (e) { $('#note').innerHTML = '<p class="notice warn">API 連線失敗，請確認後端已啟動。</p>'; }
+  }
+  $('#file').addEventListener('change', (e) => {
+    file = e.target.files[0] || null;
+    if (!file) return;
+    preview = URL.createObjectURL(file);
+    $('#drop img')?.remove();
+    $('#drop-text').textContent = '';
+    $('#drop').insertAdjacentHTML('afterbegin', `<img src="${preview}" alt="你上傳的照片">`);
+    run();
+  });
+  document.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
+    scope = b.dataset.s; document.querySelectorAll('[data-s]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); run();
+  }));
+  run();
+})();
+</script>
+</body>
+</html>

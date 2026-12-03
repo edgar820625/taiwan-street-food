@@ -1,0 +1,58 @@
+from tsfe import analysis, nlqa
+from tsfe.ingredients import parse_line, to_number
+from tsfe.lexicon import load
+from tsfe.search import Engine
+
+lx = load()
+
+
+def test_synonyms():
+    assert lx.canon("蚵仔") == "牡蠣"
+    assert lx.canon("番薯粉") == "地瓜粉"
+    assert lx.canon("青蔥") == "蔥"
+    assert lx.canon("珍珠") == "珍珠" and lx.canon("波霸") == "波霸"   # 大小粉圓分開
+    assert "牡蠣" in lx.expand("海鮮")
+
+
+def test_numbers_and_lines():
+    assert to_number("2~3") == 2.5
+    assert to_number("1/2") == 0.5
+    assert to_number("兩") == 2
+    p = parse_line("鮮蚵 300g", lx)
+    assert p.name == "牡蠣" and p.grams == 300
+    p = parse_line("雞蛋 2顆", lx)
+    assert p.name == "雞蛋" and p.grams == 110
+    p = parse_line("地瓜粉 3大匙", lx)
+    assert p.unit == "大匙" and round(p.grams) == 27
+    assert parse_line("蔥 少許", lx).qty is None
+
+
+def test_nlqa_example():
+    p = nlqa.parse("我想找一道適合兩個人吃、含有海鮮，而且製作時間不超過 30 分鐘的台灣料理。", lx)
+    kinds = {(c.kind, c.hard) for c in p.conds}
+    assert ("scope", True) in kinds and ("minutes", True) in kinds and ("servings", False) in kinds
+    assert any(c.kind == "include" and "牡蠣" in c.value for c in p.conds)
+    assert not any(c.kind == "flavor" for c in p.conds)   # 「海鮮」不該變成「鮮」
+
+
+def test_nlqa_negation():
+    p = nlqa.parse("不要辣的豬肉料理", lx)
+    assert any(c.kind == "flavor_not" and c.value == "辣" for c in p.conds)
+    assert any(c.kind == "include" and "豬肉" in c.value for c in p.conds)
+
+
+def test_steps():
+    m = analysis.step_meta("平底鍋熱油，中火煎 3 分鐘")
+    assert m["heat"] == "中火" and m["tool"] == "平底鍋" and m["minutes"] == 3
+    assert analysis.methods_of(["熱油鍋炸至金黃"]) == ["炸"]
+    assert analysis.main_method(["煎", "炸"]) == "炸"
+    assert analysis.parse_iso_duration("PT1H20M") == 80
+
+
+def test_search_and_fridge():
+    e = Engine()
+    r = e.search("含有海鮮、30 分鐘內的台灣料理")
+    assert r.results and all(x.scope == "台灣小吃" for x in r.results)
+    f = e.fridge("蚵仔、雞蛋、番薯粉、小白菜")
+    assert any(x["name"] == "蚵仔煎" for x in f["ready"])
+    assert "蚵仔 → 牡蠣" in f["mapped"]

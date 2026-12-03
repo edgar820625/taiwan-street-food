@@ -1,0 +1,59 @@
+"""全域設定：路徑、模型、權重與門檻。
+
+標有「初始值」的數字尚未經評估驗證，請用 `python -m tsfe evaluate` 調整。
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(os.environ.get("TSFE_ROOT", Path(__file__).resolve().parent.parent))
+DATA = ROOT / "data"
+SEED_DIR = DATA / "seed"
+RAW_DIR = DATA / "raw"            # 爬下來的 HTML / JSON 快取
+IMG_DIR = DATA / "images"
+EMB_DIR = DATA / "embeddings"
+NUTRI_DIR = DATA / "nutrition"    # TFDA / USDA 原始檔與對照表
+DB_PATH = Path(os.environ.get("TSFE_DB", DATA / "tsfe.sqlite"))
+
+# ---------------- 模型 ----------------
+MODELS = {
+    "jina": {"name": "jinaai/jina-clip-v2", "translate_query": False},
+    "clip": {"name": "openai/clip-vit-base-patch32", "translate_query": True},
+}
+DEFAULT_MODEL = "jina"
+
+# ---------------- 爬蟲 ----------------
+CRAWL_DELAY_SEC = 3.0             # 每個網站兩次請求的最短間隔
+CRAWL_MAX_RECIPES_PER_DISH = 8
+USER_AGENT = "TSFE-course-project/1.0 (+https://github.com/edgar820625/taiwan-street-food)"
+
+# ---------------- 排序權重（初始值）----------------
+# score = w_t*s_text + w_i*s_image + w_g*s_ingredient - w_c*penalty
+WEIGHTS = {
+    "text":   {"text": 0.6, "image": 0.0, "ingredient": 0.4, "penalty": 0.3},
+    "image":  {"text": 0.0, "image": 1.0, "ingredient": 0.0, "penalty": 0.0},
+    "hybrid": {"text": 0.35, "image": 0.35, "ingredient": 0.3, "penalty": 0.3},
+}
+TEXT_MIX = (0.5, 0.5)      # s_text = 0.5*文字對食譜文字 + 0.5*文字對照片
+IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜文字
+CANDIDATES = 100           # 進入重排序的候選數
+RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
+VISUAL_SAME_CATEGORY_CAP = 4
+VISUAL_EXCLUDE_MARGIN = 0.05   # 第 1 名比第 2 名高出這麼多才排除自己
+
+# ---------------- 食材與營養（初始值）----------------
+CORE_RATIO = 0.5           # 出現在 ≥50% 食譜的食材視為核心食材
+OIL_ABSORPTION = 0.10      # 炸物吸油率
+INEDIBLE_FACTOR = 0.10     # 骨頭、整株香草只計 10%
+CONF_RELIABLE = 0.8
+CONF_REFERENCE = 0.6
+PANTRY = {"鹽", "糖", "醬油", "米酒", "水", "食用油", "沙拉油", "白胡椒", "黑胡椒", "胡椒鹽", "味精", "醋", "烏醋"}
+
+# ---------------- 分類詞彙 ----------------
+TEXTURES = ["脆", "酥", "軟", "滑嫩", "Q彈", "黏糯", "綿密", "有嚼勁", "多汁", "濃稠"]
+FLAVORS = ["甜", "鹹", "酸", "辣", "苦", "麻", "鮮"]
+AROMAS = ["蒜香", "蔥香", "麻油香", "九層塔香", "酒香", "藥膳", "滷香", "沙茶", "咖哩", "炭烤香", "奶香", "茶香", "發酵"]
+INTENSITY = ["清淡", "濃郁"]
+METHODS = ["炸", "氣炸", "煎", "炒", "蒸", "煮", "燙", "滷", "燉", "烤", "涼拌", "免開火"]
+DIFFICULTY = ["簡單", "中等", "費工"]

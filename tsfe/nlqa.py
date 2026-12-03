@@ -1,0 +1,235 @@
+"""自然語言問題 → 檢索條件。
+
+規則式抽取為主；抽不到東西又有設定 TSFE_LLM_URL 時，才呼叫 LLM 補抽（OpenAI 相容 API）。
+每個條件分「硬」「軟」：
+- 硬條件：不符合就排除（例：含海鮮、30 分鐘內、不要辣）
+- 軟條件：不符合只扣分（例：適合兩個人、最好清淡）
+句中出現「最好、希望、盡量、適合、大約、偏」等字時，後面的條件改為軟條件。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import asdict, dataclass, field
+
+from . import config
+from .lexicon import Lexicon, load, norm
+
+SOFT_MARKERS = ["最好", "希望", "盡量", "儘量", "適合", "大約", "大概", "偏", "想要有點", "可以的話"]
+NEG_MARKERS = ["不要", "不含", "不加", "沒有", "不吃", "避開", "除了", "去掉", "不想吃"]
+CN = {"一": 1, "兩": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10, "半": 0.5}
+
+CATEGORY_WORDS = {
+    "飯": "飯類", "粥": "粥類", "麵": "麵食類", "羹": "羹湯類", "湯": "羹湯類", "火鍋": "鍋物類", "鍋": "鍋物類",
+    "炸物": "炸物類", "小菜": "滷味小菜類", "滷味": "滷味小菜類", "熱炒": "台菜熱炒類", "粿": "粿類",
+    "甜點": "甜品冰品類", "甜品": "甜品冰品類", "冰品": "甜品冰品類", "點心": "糕餅類", "糕餅": "糕餅類",
+    "飲料": "飲品類", "手搖": "手搖飲類", "早餐": "早餐類", "早午餐": "西式早午餐", "辦桌": "辦桌菜類",
+    "國宴": "國宴菜類", "日式": "日式料理", "韓式": "韓式料理", "泰式": "東南亞料理", "越南": "東南亞料理", "川菜": "中式各地料理",
+}
+REGIONS = ["台北", "新北", "基隆", "桃園", "新竹", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
+           "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "眷村", "原住民", "清真"]
+TEXTURE_SYN = {"酥脆": "脆", "脆脆": "脆", "QQ": "Q彈", "Q": "Q彈", "彈牙": "Q彈", "黏": "黏糯", "糯": "黏糯",
+               "嫩": "滑嫩", "綿": "綿密", "嚼勁": "有嚼勁", "爆汁": "多汁", "稠": "濃稠"}
+FLAVOR_SYN = {"甜甜": "甜", "鹹鹹": "鹹", "酸酸": "酸", "辣辣": "辣", "麻辣": "辣", "鮮甜": "鮮"}
+
+
+@dataclass
+class Cond:
+    kind: str           # scope / category / region / include / exclude / minutes / servings / kcal / texture / flavor / aroma / intensity / method / difficulty
+    value: object
+    hard: bool
+    text: str           # 給介面顯示的文字
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class Parsed:
+    query: str
+    conds: list[Cond] = field(default_factory=list)
+    ingredients: list[str] = field(default_factory=list)    # 查詢提到的標準食材（含展開）
+    residual: str = ""                                        # 拿掉條件後剩下拿去做語意檢索的文字
+
+    def hard(self, kind: str):
+        return [c for c in self.conds if c.kind == kind and c.hard]
+
+    def to_dict(self):
+        return {"query": self.query, "conds": [c.to_dict() for c in self.conds],
+                "ingredients": self.ingredients, "residual": self.residual}
+
+
+def _num(s: str) -> float | None:
+    s = norm(s)
+    if re.fullmatch(r"\d+(\.\d+)?", s):
+        return float(s)
+    if s and all(ch in CN for ch in s):
+        if "十" in s:
+            a, _, b = s.partition("十")
+            return (CN.get(a, 1) if a else 1) * 10 + (CN.get(b, 0) if b else 0)
+        return float(CN[s[0]])
+    return None
+
+
+def _soft_before(text: str, pos: int, window: int = 8) -> bool:
+    seg = text[max(0, pos - window):pos]
+    return any(m in seg for m in SOFT_MARKERS)
+
+
+NEG_RE = re.compile("(" + "|".join(NEG_MARKERS) + r")(吃|加|放|有|含)?[ ,、]?$")
+STOP_WORDS = ["冰箱", "料理", "一道", "一些", "什麼", "推薦", "可以做", "可以煮"]
+
+
+def _neg_before(text: str, pos: int) -> bool:
+    return bool(NEG_RE.search(text[max(0, pos - 5):pos]))
+
+
+def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | None = None) -> Parsed:
+    """dish_names：{名稱或別名: 料理編號}，查詢直接提到料理時會變成「dish」軟條件。"""
+    lx = lx or load()
+    t = norm(query)
+    p = Parsed(query=query)
+    used: list[tuple[int, int]] = []
+    for w in STOP_WORDS:
+        for m in re.finditer(w, t):
+            used.append(m.span())
+    for name in sorted(dish_names or {}, key=len, reverse=True):
+        i = t.find(norm(name))
+        if len(name) >= 2 and i >= 0 and not any(s <= i < e for s, e in used):
+            p.conds.append(Cond("dish", dish_names[name], False, f"料理：{name}"))
+            used.append((i, i + len(norm(name))))
+    # 食材大類（要比風味早，避免「海鮮」被當成「鮮」）
+    for word in ["海鮮", "海產", "水產", "肉類"]:
+        i = t.find(word)
+        if i >= 0:
+            neg = _neg_before(t, i)
+            names = sorted(lx.expand(word))
+            p.conds.append(Cond("exclude" if neg else "include", names, True, ("不含" if neg else "含") + word))
+            used.append((i, i + len(word)))
+            if not neg:
+                p.ingredients += names
+
+    def add(kind, value, hard, text, span):
+        p.conds.append(Cond(kind, value, hard, text))
+        used.append(span)
+
+    # 範圍
+    if re.search(r"台灣(料理|小吃|味|菜)", t):
+        m = re.search(r"台灣(料理|小吃|味|菜)", t)
+        add("scope", "台灣小吃", not _soft_before(t, m.start()), "範圍：台灣小吃", m.span())
+    # 時間
+    for m in re.finditer(r"(\d+|[一二兩三四五六七八九十半]+)\s*(個)?\s*(分鐘|小時)\s*(內|以內|之內)?|(?:不超過|少於|低於|在)\s*(\d+|[一二兩三四五六七八九十半]+)\s*(分鐘|小時)", t):
+        n = _num(m.group(1) or m.group(5) or "")
+        unit = m.group(3) or m.group(6)
+        if n is None:
+            continue
+        mins = n * 60 if unit == "小時" else n
+        add("minutes", mins, not _soft_before(t, m.start()), f"製作時間 ≤ {mins:g} 分鐘", m.span())
+    if "快速" in t or "簡單快" in t:
+        i = t.index("快速") if "快速" in t else t.index("簡單快")
+        add("minutes", 30, False, "製作時間 ≤ 30 分鐘", (i, i + 2))
+    # 份數
+    m = re.search(r"(\d+|[一二兩三四五六七八九十])\s*(個人|人份|人吃|位|人)", t)
+    if m:
+        n = _num(m.group(1))
+        hard = not (_soft_before(t, m.start()) or "適合" in t[:m.start()])
+        add("servings", n, hard, f"約 {n:g} 人份", m.span())
+    # 熱量
+    m = re.search(r"(\d+)\s*(大卡|卡|kcal)\s*(以下|以內|內)?", t, re.I)
+    if m:
+        add("kcal", float(m.group(1)), not _soft_before(t, m.start()), f"每人份 ≤ {m.group(1)} kcal", m.span())
+    if re.search(r"低卡|低熱量|減肥|減脂", t):
+        add("kcal", 500.0, False, "每人份 ≤ 500 kcal", (0, 0))
+    # 分類、地區
+    for w, cat in CATEGORY_WORDS.items():
+        i = t.find(w)
+        if i >= 0 and not any(s <= i < e for s, e in used) and cat not in [c.value for c in p.conds if c.kind == "category"]:
+            if w in ("湯", "麵", "飯") and lx.canon(t[i:i + 2]) is not None:
+                continue
+            add("category", cat, False, f"分類：{cat}", (i, i + len(w)))
+    for r in REGIONS:
+        i = t.find(r)
+        if i >= 0:
+            add("region", r, not _soft_before(t, i), f"地區：{r}", (i, i + len(r)))
+    # 製作方式、難易度
+    for mth in config.METHODS:
+        for m in re.finditer(re.escape(mth) + r"(的|物)?", t):
+            if any(s <= m.start() < e for s, e in used):
+                continue
+            neg = _neg_before(t, m.start())
+            add("method", mth, True if neg else not _soft_before(t, m.start()) and "炸物" not in t,
+                ("不要" if neg else "") + f"做法：{mth}", m.span())
+            if neg:
+                p.conds[-1].kind = "method_not"
+            break
+    for d in config.DIFFICULTY:
+        i = t.find(d)
+        if i >= 0:
+            add("difficulty", d, False, f"難易度：{d}", (i, i + len(d)))
+    if "新手" in t:
+        add("difficulty", "簡單", False, "難易度：簡單", (t.find("新手"), t.find("新手") + 2))
+    # 口感、風味
+    for word, tag in sorted(list(TEXTURE_SYN.items()) + [(x, x) for x in config.TEXTURES], key=lambda x: -len(x[0])):
+        i = t.find(word)
+        if i >= 0 and tag not in [c.value for c in p.conds if c.kind == "texture"] and not any(s <= i < e for s, e in used):
+            add("texture", tag, False, f"口感：{tag}", (i, i + len(word)))
+    for word, tag in sorted(list(FLAVOR_SYN.items()) + [(x, x) for x in config.FLAVORS + config.INTENSITY + config.AROMAS], key=lambda x: -len(x[0])):
+        i = t.find(word)
+        if i < 0 or any(s <= i < e for s, e in used):
+            continue
+        kind = "intensity" if tag in config.INTENSITY else "aroma" if tag in config.AROMAS else "flavor"
+        if tag in [c.value for c in p.conds if c.kind in (kind, kind + "_not")]:
+            continue
+        neg = _neg_before(t, i)
+        add(kind + ("_not" if neg else ""), tag, neg, ("不要" + tag) if neg else (("風味：" if kind != "intensity" else "") + tag), (i, i + len(word)))
+    # 食材
+    masked = list(t)
+    for s, e in used:
+        for k in range(s, min(e, len(masked))):
+            masked[k] = " "
+    masked_t = "".join(masked)
+    for name in lx.find_in_text(masked_t):
+        alias_pos = min((masked_t.find(a) for a, c in lx.alias.items() if c == name and a in masked_t), default=-1)
+        if alias_pos < 0:
+            continue
+        neg = _neg_before(masked_t, alias_pos)
+        names = sorted({name} | lx.children.get(name, set()))
+        add("exclude" if neg else "include", names, not _soft_before(masked_t, alias_pos),
+            ("不含 " if neg else "含 ") + name, (alias_pos, alias_pos + len(name)))
+        if not neg:
+            p.ingredients += names
+    # 剩下的文字給語意檢索
+    rest = list(t)
+    for s, e in used:
+        for k in range(s, min(e, len(rest))):
+            rest[k] = " "
+    p.residual = re.sub(r"\s+", " ", "".join(rest)).strip() or t
+    p.ingredients = sorted(set(p.ingredients))
+    if not p.conds and os.environ.get("TSFE_LLM_URL"):
+        p = llm_fallback(query, p)
+    return p
+
+
+def llm_fallback(query: str, p: Parsed) -> Parsed:
+    """規則抽不到條件時，請 LLM 以 JSON 回傳條件。失敗就維持原樣。"""
+    try:
+        import requests
+        prompt = ("把下面的料理查詢拆成 JSON：{\"include\":[],\"exclude\":[],\"minutes\":null,\"servings\":null,"
+                  "\"texture\":[],\"flavor\":[],\"method\":[]}。只輸出 JSON。\n查詢：" + query)
+        r = requests.post(os.environ["TSFE_LLM_URL"], timeout=20, headers={"Authorization": "Bearer " + os.environ.get("TSFE_LLM_KEY", "")},
+                          json={"model": os.environ.get("TSFE_LLM_MODEL", "gpt-4o-mini"), "messages": [{"role": "user", "content": prompt}]})
+        data = json.loads(r.json()["choices"][0]["message"]["content"])
+    except Exception:
+        return p
+    for k in ("include", "exclude"):
+        for w in data.get(k) or []:
+            p.conds.append(Cond(k, [w], True, ("含 " if k == "include" else "不含 ") + w))
+    if data.get("minutes"):
+        p.conds.append(Cond("minutes", float(data["minutes"]), True, f"製作時間 ≤ {data['minutes']} 分鐘"))
+    if data.get("servings"):
+        p.conds.append(Cond("servings", float(data["servings"]), False, f"約 {data['servings']} 人份"))
+    for k in ("texture", "flavor", "method"):
+        for w in data.get(k) or []:
+            p.conds.append(Cond(k, w, False, w))
+    return p
