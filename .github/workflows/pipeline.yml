@@ -1,8 +1,13 @@
 name: 資料管線
 
 # 在 GitHub 的雲端主機上跑完整資料管線：爬食譜 → 照片 → 營養 → 標註 → CLIP 向量 → 評估 → 更新網站資料。
-# 從 Actions 分頁手動執行。爬蟲會接續上次的進度（快取在 actions/cache），所以第一次沒爬完可以再按一次。
+# 從 Actions 分頁手動執行，或由每日排程自動執行。爬蟲會接續上次的進度（快取在 actions/cache）。
+# 每日排程（台灣時間 03:17）：先爬清單裡還沒爬過的料理，再重新搜尋 40 道最久沒更新的料理，把新食譜併進來，
+# 約 12 天輪完全部料理。週日那次另外重建 jina-clip-v2 向量。
 on:
+  schedule:
+    - cron: "17 19 * * 0-5"   # 週一～週六 03:17（台灣時間）
+    - cron: "17 19 * * 6"     # 週日 03:17（台灣時間），含 jina 向量
   workflow_dispatch:
     inputs:
       limit:
@@ -11,6 +16,9 @@ on:
       crawl_minutes:
         description: 這次最多爬幾分鐘（剩下的下次接著爬）
         default: "150"
+      refresh:
+        description: 另外重新搜尋幾道最久沒更新的料理（0＝只爬沒爬過的）
+        default: "0"
       jina:
         description: 也建立 jina-clip-v2 向量（較慢）
         type: boolean
@@ -28,7 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
-      TSFE_CRAWL_MINUTES: ${{ inputs.crawl_minutes }}
+      TSFE_CRAWL_MINUTES: ${{ inputs.crawl_minutes || '150' }}
+      REFRESH: ${{ github.event_name == 'schedule' && '40' || inputs.refresh || '0' }}
+      WITH_JINA: ${{ (github.event_name == 'schedule' && github.event.schedule == '17 19 * * 6') || inputs.jina == true }}
       HF_HOME: ${{ github.workspace }}/.hf
       PYTHONUNBUFFERED: "1"
     steps:
@@ -52,6 +62,7 @@ jobs:
             data/images
             data/nutrition/tfda.csv
             data/nutrition/usda
+            data/embeddings/jina
             .hf
           key: pipeline-${{ github.run_id }}
           restore-keys: pipeline-
@@ -65,7 +76,7 @@ jobs:
           python -m tsfe run map_ingredients
 
       - name: 4 爬食譜
-        run: python -m tsfe run crawl ${{ inputs.limit != '' && format('--limit {0}', inputs.limit) || '' }} || echo "爬蟲中斷，用已抓到的資料繼續"
+        run: python -m tsfe run crawl --refresh "$REFRESH" ${{ inputs.limit != '' && format('--limit {0}', inputs.limit) || '' }} || echo "爬蟲中斷，用已抓到的資料繼續"
 
       - name: 5–11 解析、照片、營養、統計、標註
         run: |
@@ -88,6 +99,7 @@ jobs:
             data/images
             data/nutrition/tfda.csv
             data/nutrition/usda
+            data/embeddings/jina
             .hf
           key: pipeline-${{ github.run_id }}
 
@@ -95,7 +107,7 @@ jobs:
         run: python -m tsfe run embedding.build --model clip
 
       - name: 12 jina-clip-v2 向量
-        if: inputs.jina
+        if: env.WITH_JINA == 'true'
         run: python -m tsfe run embedding.build --model jina || echo "jina 向量失敗，略過"
 
       - name: 評估、報告、匯出網站資料
@@ -114,6 +126,6 @@ jobs:
           git add docs/data data/nutrition/mapping.csv data/pipeline_report.md
           git add -f data/eval/report.md 2>/dev/null || true
           if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
-          git commit -m "資料管線：更新網站資料與報告（run ${{ github.run_number }}）"
+          git commit -m "資料管線（${{ github.event_name == 'schedule' && '每日更新' || '手動' }}）：更新網站資料與報告（run ${{ github.run_number }}）"
           git pull --rebase origin main
           git push

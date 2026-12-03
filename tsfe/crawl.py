@@ -80,10 +80,11 @@ class Fetcher:
         rp = self.robots[root]
         return True if rp is None else rp.can_fetch(config.USER_AGENT, url)
 
-    def get(self, url: str) -> str | None:
+    def get(self, url: str, fresh: bool = False) -> str | None:
+        """fresh=True 時不用快取（每日更新時，搜尋結果頁要重抓才看得到新食譜）。"""
         key = hashlib.sha1(url.encode()).hexdigest()
         path = self.cache_dir / f"{key}.html"
-        if path.exists():
+        if path.exists() and not fresh:
             return path.read_text(encoding="utf-8", errors="ignore")
         if not self.allowed(url):
             print(f"[robots] 跳過 {url}")
@@ -153,8 +154,8 @@ def parse_jsonld(html: str, source: str, url: str) -> RawRecipe | None:
     return None
 
 
-def search_links(f: Fetcher, src: Source, query: str, limit: int) -> list[str]:
-    html = f.get(src.search_url.format(q=urllib.parse.quote(query)))
+def search_links(f: Fetcher, src: Source, query: str, limit: int, fresh: bool = False) -> list[str]:
+    html = f.get(src.search_url.format(q=urllib.parse.quote(query)), fresh=fresh)
     if not html:
         return []
     out = []
@@ -167,10 +168,10 @@ def search_links(f: Fetcher, src: Source, query: str, limit: int) -> list[str]:
     return out
 
 
-def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int) -> list[RawRecipe]:
+def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int, fresh: bool = False) -> list[RawRecipe]:
     links: list[str] = []
     for q in [name] + aliases[:1]:
-        links += [u for u in search_links(f, src, q, per_source) if u not in links]
+        links += [u for u in search_links(f, src, q, per_source, fresh) if u not in links]
         if len(links) >= per_source:
             break
     got = []
@@ -185,12 +186,12 @@ def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_sou
 _fetchers: dict[str, Fetcher] = {}
 
 
-def crawl_dish(_f: Fetcher | None, name: str, aliases: list[str], per_source: int) -> list[RawRecipe]:
+def crawl_dish(_f: Fetcher | None, name: str, aliases: list[str], per_source: int, fresh: bool = False) -> list[RawRecipe]:
     """各網站同時進行（每個網站各自限速），同一網站內仍依序請求。"""
     from concurrent.futures import ThreadPoolExecutor
     srcs = [s for s in SOURCES if s.enabled]
     for s in srcs:
         _fetchers.setdefault(s.key, Fetcher())
     with ThreadPoolExecutor(len(srcs)) as ex:
-        parts = ex.map(lambda s: crawl_source(_fetchers[s.key], s, name, aliases, per_source), srcs)
+        parts = ex.map(lambda s: crawl_source(_fetchers[s.key], s, name, aliases, per_source, fresh), srcs)
     return [r for p in parts for r in p]

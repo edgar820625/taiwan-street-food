@@ -25,6 +25,7 @@ def main(argv=None):
     r.add_argument("step")
     r.add_argument("--limit", type=int)
     r.add_argument("--only", help="只處理某道料理，例：D112")
+    r.add_argument("--refresh", type=int, default=0, help="crawl：另外重新搜尋幾道最久沒更新的料理")
     r.add_argument("--model", default=config.DEFAULT_MODEL, choices=list(config.MODELS))
     s = sub.add_parser("search")
     s.add_argument("text", nargs="?", default="")
@@ -56,7 +57,7 @@ def main(argv=None):
                 if n not in STEPS:
                     raise SystemExit(f"沒有這一步：{n}。可用：{', '.join(STEPS)}")
                 t = time.time()
-                res = STEPS[n](con, limit=a.limit, only=a.only, model=a.model)
+                res = STEPS[n](con, limit=a.limit, only=a.only, model=a.model, refresh=a.refresh)
                 con.commit()
                 print(f"✓ {n} {json.dumps(res, ensure_ascii=False)}（{time.time() - t:.1f}s）")
     elif a.cmd == "search":

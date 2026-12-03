@@ -65,31 +65,43 @@ def map_ingredients(con, **_):
     return {"unmapped": len(missing)}
 
 
-def crawl(con, limit: int | None = None, only: str | None = None, **_):
-    from .crawl import crawl_dish
+def crawl(con, limit: int | None = None, only: str | None = None, refresh: int = 0, **_):
+    """先爬還沒爬過的料理；refresh=N 時，再挑 N 道「最久沒更新」的料理重新搜尋，把新食譜併進來。
+    每道料理最多保留 config.CRAWL_KEEP_PER_DISH 份（新的優先），食譜網址相同的不重複。"""
+    import os
+    import time as _t
+    from .crawl import SOURCES, crawl_dish
     raw_dir = config.RAW_DIR / "recipes"
     raw_dir.mkdir(parents=True, exist_ok=True)
     q = "SELECT id, name, aliases FROM dish" + (" WHERE id=?" if only else "") + " ORDER BY id"
     dishes = con.execute(q, (only,) if only else ()).fetchall()[: limit or None]
-    import os
-    import time as _t
-    deadline = _t.time() + float(os.environ.get("TSFE_CRAWL_MINUTES", "0")) * 60 if os.environ.get("TSFE_CRAWL_MINUTES") else None
-    n = 0
-    for d in dishes:
-        out = raw_dir / f"{d['id']}.json"
-        if out.exists():
-            continue
+    minutes = os.environ.get("TSFE_CRAWL_MINUTES")
+    deadline = _t.time() + float(minutes) * 60 if minutes else None
+    n_src = max(1, sum(1 for s in SOURCES if s.enabled))
+    per = max(1, config.CRAWL_MAX_RECIPES_PER_DISH // n_src)
+
+    todo = [(d, False) for d in dishes if not (raw_dir / f"{d['id']}.json").exists()]
+    if refresh:
+        done = [d for d in dishes if (raw_dir / f"{d['id']}.json").exists()]
+        done.sort(key=lambda d: (raw_dir / f"{d['id']}.json").stat().st_mtime)
+        todo += [(d, True) for d in done[:refresh]]
+    new = 0
+    for d, fresh in todo:
         if deadline and _t.time() > deadline:
             print("已到時間上限，下次執行會從這裡接著爬。")
             break
-        from .crawl import SOURCES
-        n_src = max(1, sum(1 for s in SOURCES if s.enabled))
-        recs = crawl_dish(None, d["name"], split(d["aliases"]), max(1, config.CRAWL_MAX_RECIPES_PER_DISH // n_src))
-        out.write_text(json.dumps([r.__dict__ for r in recs], ensure_ascii=False, indent=1), encoding="utf-8")
-        n += len(recs)
-        print(f"{d['id']} {d['name']}: {len(recs)} 份食譜")
+        out = raw_dir / f"{d['id']}.json"
+        old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
+        got = [r.__dict__ for r in crawl_dish(None, d["name"], split(d["aliases"]), per, fresh=fresh)]
+        seen = {r["url"] for r in old}
+        added = [r for r in got if r["url"] not in seen]
+        merged = (added + old)[: config.CRAWL_KEEP_PER_DISH]
+        out.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.utime(out)   # 記錄這次更新時間，讓每日更新輪流處理不同料理
+        new += len(added)
+        print(f"{d['id']} {d['name']}: {'更新' if fresh else '新爬'} +{len(added)} 份（共 {len(merged)} 份）")
     done = len(list(raw_dir.glob("D*.json")))
-    return {"dishes_done": done, "dishes_total": len(dishes), "new_recipes": n}
+    return {"dishes_done": done, "dishes_total": len(dishes), "new_recipes": new}
 
 
 def images(con, per_recipe: int = 1, **_):
