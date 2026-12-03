@@ -149,3 +149,11 @@ footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 13p
   .nutri { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .feature .t { font-size: 36px; }
 }
+
+/* 料理頁的照片縮圖列 */
+.thumbs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.thumb { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; }
+.thumb .ph { aspect-ratio: 1/1; }
+.thumb.on .ph { border-color: var(--cyan); box-shadow: 0 0 12px rgba(54,226,214,.45); }
+.thumb:hover .ph { border-color: var(--pink); }
+@media (max-width: 640px) { .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

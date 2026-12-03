@@ -9,14 +9,16 @@
 1. 每份食譜：各食材克數 × 每 100 g 營養 / 100，加總後除以份數。
 2. 炸物另加吸油：主要做法為炸時，加上 (食材總重 × OIL_ABSORPTION) 的油。
 3. 骨頭、整株香草等不可食部分只計 INEDIBLE_FACTOR。
-4. 覆蓋率 = 有營養資料的食材重量 / 可換算食材總重；<0.6 的食譜不採用。
-5. 料理值 = 採用食譜的中位數；可信度依中位覆蓋率：≥0.8 可信、0.6–0.8 參考。
+4. 覆蓋率 = 重量覆蓋（有營養資料的重量 / 可換算克數的總重）
+          × 份量覆蓋（主要材料裡換算得出克數的比例；「適量」的調味料不算）
+   兩者相乘，避免「芋頭 1/2 顆」「米粉 適量」這種主角沒有克數時，被誤判為可信。<0.6 的食譜不採用。
+5. 料理值 = 熱量居中的那一份食譜的整組數值（熱量、蛋白質、脂肪、碳水來自同一份食譜，彼此一致）；
+   可信度依那份食譜的覆蓋率：≥0.8 可信、0.6–0.8 參考。
 """
 from __future__ import annotations
 
 import csv
 import sqlite3
-import statistics
 from pathlib import Path
 
 from . import config
@@ -88,8 +90,11 @@ def per100g(con: sqlite3.Connection) -> dict[str, dict]:
 
 
 def recipe_nutrition(items: list[tuple[str | None, float | None]], servings: float | None,
-                     fried: bool, table: dict[str, dict]) -> dict | None:
-    """items: [(標準食材, 克數)]；回傳每人份營養與覆蓋率。"""
+                     fried: bool, table: dict[str, dict], minor: set[str] | None = None) -> dict | None:
+    """items: [(標準食材, 克數)]；minor 是調味料等「沒有克數也沒關係」的食材。回傳每人份營養與覆蓋率。"""
+    minor = minor or set()
+    main_lines = [(n, g) for n, g in items if n not in minor and n not in ZERO_KCAL]
+    portion_cov = (sum(1 for _, g in main_lines if g) / len(main_lines)) if main_lines else 1.0
     total_w = covered_w = 0.0
     acc = {"kcal": 0.0, "protein": 0.0, "fat": 0.0, "carb": 0.0}
     for name, grams in items:
@@ -112,16 +117,16 @@ def recipe_nutrition(items: list[tuple[str | None, float | None]], servings: flo
             acc[k] += oil * OIL_PER_100G[k] / 100
     s = servings or 1
     out = {k: round(v / s, 1) for k, v in acc.items()}
-    out["coverage"] = round(covered_w / total_w, 3)
+    out["coverage"] = round(covered_w / total_w * portion_cov, 3)
     return out
 
 
 def dish_summary(recipe_rows: list[dict]) -> dict | None:
-    ok = [r for r in recipe_rows if r and r["coverage"] >= config.CONF_REFERENCE]
+    ok = sorted((r for r in recipe_rows if r and r["coverage"] >= config.CONF_REFERENCE), key=lambda r: r["kcal"])
     if not ok:
         return None
-    med = {k: round(statistics.median(r[k] for r in ok), 1) for k in ("kcal", "protein", "fat", "carb")}
-    cov = statistics.median(r["coverage"] for r in ok)
-    med["confidence"] = "可信" if cov >= config.CONF_RELIABLE else "參考"
-    med["n_recipes"] = len(ok)
-    return med
+    mid = ok[(len(ok) - 1) // 2]          # 熱量居中的那份食譜（偶數份取較低的那份）
+    out = {k: mid[k] for k in ("kcal", "protein", "fat", "carb")}
+    out["confidence"] = "可信" if mid["coverage"] >= config.CONF_RELIABLE else "參考"
+    out["n_recipes"] = len(ok)
+    return out

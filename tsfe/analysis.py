@@ -137,17 +137,38 @@ RICH_HINT = ["炸", "滷", "燉", "爌", "豬油", "奶油", "勾芡", "麻辣"]
 LIGHT_HINT = ["清蒸", "清燉", "汆燙", "涼拌", "清湯", "白斬"]
 
 
+# 配料或材料名稱裡的「酥」「脆」不代表整道菜的口感（紅蔥酥、蒜酥、蛋酥、酥油…）
+GARNISH_WORDS = re.compile(r"(油蔥酥|紅蔥酥|蒜酥|蔥酥|蛋酥|魚酥|花生酥|酥油|起酥油|麵包粉|脆瓜|脆梅)")
+CRISPY = {"脆", "酥"}
+CRISPY_METHODS = {"炸", "氣炸", "烤"}
+
+
 def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str]) -> dict[str, list[str]]:
-    blob = norm(name + " " + " ".join(ingredients) + " " + steps_text + " " + " ".join(methods))
+    """規則式標註。名稱裡出現的詞權重最高；步驟和食材的詞要出現至少 2 次才算。
+    「脆」「酥」只給炸、烤的料理，或名稱本身就有這個字的料理。"""
+    ing = norm(" ".join(ingredients))
+    steps = norm(steps_text)
+    nm = norm(name)
+    main = main_method(methods)
 
-    def pick(rules: dict[str, list[str]], limit: int) -> list[str]:
-        scored = [(sum(blob.count(w) for w in ws), tag) for tag, ws in rules.items()]
-        return [t for s, t in sorted(scored, key=lambda x: -x[0]) if s > 0][:limit]
+    def pick(rules: dict[str, list[str]], limit: int, texture: bool = False) -> list[str]:
+        scored = []
+        i_txt, s_txt = (GARNISH_WORDS.sub("", ing), GARNISH_WORDS.sub("", steps)) if texture else (ing, steps)
+        for tag, ws in rules.items():
+            in_name = any(w in nm for w in ws)
+            # 名稱命中 3 分、主要食材每次 2 分、步驟每次 1 分；合計 ≥2 才標
+            s = 3 * in_name + sum(2 * i_txt.count(w) + s_txt.count(w) for w in ws)
+            if tag in CRISPY and not in_name and main not in CRISPY_METHODS:
+                s = 0
+            if s >= 2 or in_name:
+                scored.append((s, tag))
+        return [t for s, t in sorted(scored, key=lambda x: -x[0])][:limit]
 
-    rich = sum(blob.count(w) for w in RICH_HINT)
-    light = sum(blob.count(w) for w in LIGHT_HINT)
+    blob_all = nm + " " + ing + " " + steps + " " + " ".join(methods)
+    rich = sum(blob_all.count(w) for w in RICH_HINT)
+    light = sum(blob_all.count(w) for w in LIGHT_HINT)
     intensity = ["濃郁"] if rich > light else ["清淡"] if light > rich else []
-    return {"texture": pick(TEXTURE_RULES, 3), "flavor": pick(FLAVOR_RULES, 3),
+    return {"texture": pick(TEXTURE_RULES, 3, texture=True), "flavor": pick(FLAVOR_RULES, 3),
             "aroma": pick(AROMA_RULES, 2), "intensity": intensity}
 
 

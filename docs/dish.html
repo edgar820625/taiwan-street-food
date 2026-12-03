@@ -25,12 +25,22 @@
   let remote = null;
   if (T.api()) { try { remote = await T.get('/api/dish/' + id); } catch (e) { remote = null; } }
   let photos = (remote && remote.photos || []).map((p) => T.api() + '/' + p);
+  let gallery = [];   // [{url, recipe, title, author, source, license}]，已依「最像這道菜」排序
   let local = [];
   if (!remote && D.meta.from_db) {
     try { local = (await fetch('data/recipes.json').then((r) => r.json()))[id] || []; } catch (e) { local = []; }
-    if (T.hasPhotos()) { const V = await T.loadVectors(); photos = V.photos.items.filter((x) => x.dish === id && x.url).map((x) => x.url).slice(0, 5); }
+    try { const g = await fetch('data/gallery.json'); if (g.ok) gallery = (await g.json())[id] || []; } catch (e) { gallery = []; }
   }
-  if (!photos.length && d.photo) photos = [d.photo];
+  if (!gallery.length) gallery = photos.map((u) => ({ url: u }));
+  if (!gallery.length && d.photo) {
+    const w = (D.wiki || {})[id];
+    gallery = [w && w.url === d.photo ? { url: w.url, recipe: w.file_page || w.page, title: w.file, author: w.author, source: '維基共享資源', license: w.license } : { url: d.photo }];
+  }
+  const capOf = (g) => {
+    if (!g || !g.url) return '';
+    const who = [g.title, g.author, g.source, g.license].filter(Boolean).map(esc).join(' · ');
+    return `照片：${who || '來源未標示'}${g.recipe ? ` · <a href="${esc(g.recipe)}" target="_blank" rel="noopener">${g.source === '維基共享資源' ? '檔案頁' : '原始食譜'} →</a>` : ''}`;
+  };
   const nut = (remote && remote.nutrition) || d.nutrition;
   const conf = nut ? (nut.confidence === '可信' ? 'ok' : 'ref') : 'none';
   const tagRows = Object.entries({ texture: '口感', flavor: '風味', aroma: '香氣', intensity: '' }).flatMap(([k, l]) => (d.tags[k] || []).map((t) => `<span class="tag">${l ? l + '：' : ''}${esc(t)}</span>`)).join('');
@@ -71,8 +81,10 @@
   const sims = byPhoto || T.similarByIngredients(d, 4);
   $('#main').innerHTML = `<a href="javascript:history.back()" style="font-weight:700;text-decoration:none;padding-top:24px;display:inline-block">← 回到搜尋結果</a>
     <div class="two" style="display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:start;border-bottom:1px solid var(--line);padding-bottom:32px">
-      <div style="display:flex;flex-direction:column;gap:10px">${T.ph(0, '料理照片', '', photos[0] || '').replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"')}
-        ${T.credit(photos[0])}<div class="grid4" style="gap:10px">${[1, 2, 3, 4].map((k) => T.ph(k, String(k), '', photos[k] || '')).join('')}</div></div>
+      <div style="display:flex;flex-direction:column;gap:10px"><div id="main-photo">${T.ph(0, '料理照片', '', (gallery[0] || {}).url || '').replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"')}</div>
+        <p class="muted" id="photo-cap" style="font-size:12px;margin:0;min-height:18px">${capOf(gallery[0])}</p>
+        ${gallery.length > 1 ? `<div class="k" style="margin-top:4px">其他食譜的成品照片（${gallery.length - 1} 張，點一下放大）</div>
+        <div class="thumbs" id="thumbs">${gallery.map((g, k) => `<button type="button" class="thumb${k === 0 ? ' on' : ''}" data-k="${k}" title="${esc([g.title, g.author].filter(Boolean).join(' · '))}" aria-label="看第 ${k + 1} 張照片">${T.ph(k, '', '', g.url)}</button>`).join('')}</div>` : ''}</div>
       <div style="display:flex;flex-direction:column;gap:18px">
         <span class="k pink">${esc(d.category)} · ${esc(d.region)} · ${esc(d.scope)}</span>
         <h1 class="glow" style="font-size:64px;font-weight:900;margin:0;line-height:1.05">${esc(d.name)}</h1>
@@ -121,6 +133,14 @@
     $('#rtabs').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) show(+b.dataset.i); });
     show(0);
   }
+  const th = document.getElementById('thumbs');
+  if (th) th.addEventListener('click', (e) => {
+    const b = e.target.closest('.thumb'); if (!b) return;
+    const g = gallery[+b.dataset.k];
+    $('#main-photo').innerHTML = T.ph(0, '料理照片', '', g.url).replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"');
+    $('#photo-cap').innerHTML = capOf(g);
+    th.querySelectorAll('.thumb').forEach((x) => x.classList.toggle('on', x === b));
+  });
 })();
 </script>
 </body>

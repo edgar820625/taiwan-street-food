@@ -62,29 +62,67 @@ def export() -> dict:
     dump("recipes.json", recipes)
 
     # 照片向量（瀏覽器用的 CLIP ViT-B/32）
-    n_photos = 0
+    # 同一道料理的照片先互相比對：跟其他照片都不像的（例如搜尋混進做法不同的食譜）不放上網站，
+    # 剩下的依「最像這道菜」排序，第一張當主圖。
+    n_photos = n_dropped = 0
     emb = config.EMB_DIR / config.BROWSER_MODEL
     if has_recipes and (emb / "photo.npy").exists():
         vec = np.load(emb / "photo.npy")
         ids = json.loads((emb / "ids.json").read_text(encoding="utf-8"))
-        urls = {r["id"]: (r["url"], r["recipe_url"]) for r in con.execute(
-            "SELECT photo.id, photo.url, recipe.url recipe_url FROM photo LEFT JOIN recipe ON recipe.id=photo.recipe_id")}
-        q = np.clip(np.round(vec * 127), -127, 127).astype(np.int8)
+        meta_p = {r["id"]: dict(r) for r in con.execute(
+            "SELECT photo.id, photo.url, photo.recipe_id, recipe.url recipe_url, recipe.title, recipe.author, recipe.source "
+            "FROM photo LEFT JOIN recipe ON recipe.id=photo.recipe_id")}
+        by_dish: dict[str, list[int]] = {}
+        for i, d in enumerate(ids["photo_dish"]):
+            by_dish.setdefault(d, []).append(i)
+        keep_rows: list[int] = []
+        gallery: dict[str, list] = {}
+        for d, rows_i in by_dish.items():
+            m = vec[rows_i]
+            if len(rows_i) >= 3:
+                centroid = m.sum(0)
+                loo = [(centroid - m[k]) / max(np.linalg.norm(centroid - m[k]), 1e-9) for k in range(len(rows_i))]
+                sim = np.array([float(m[k] @ loo[k]) for k in range(len(rows_i))])
+                ok = sim >= min(config.PHOTO_OUTLIER_SIM, float(np.median(sim)) - config.PHOTO_OUTLIER_MARGIN)
+            else:
+                sim, ok = np.ones(len(rows_i)), np.ones(len(rows_i), dtype=bool)
+            order = sorted(range(len(rows_i)), key=lambda k: -sim[k])
+            for k in order:
+                if not ok[k]:
+                    n_dropped += 1
+                    continue
+                keep_rows.append(rows_i[k])
+                p = meta_p.get(ids["photo_id"][rows_i[k]], {})
+                wiki_item = (wiki.get(d) or {}) if p.get("recipe_id") is None else {}
+                gallery.setdefault(d, []).append({
+                    "url": p.get("url"), "recipe": p.get("recipe_url") or wiki_item.get("page"),
+                    "title": p.get("title") or wiki_item.get("file"), "author": p.get("author") or wiki_item.get("author"),
+                    "source": p.get("source") or ("維基共享資源" if wiki_item else None),
+                    "license": wiki_item.get("license")})
+        q = np.clip(np.round(vec[keep_rows] * 127), -127, 127).astype(np.int8)
         (out / "photo_vecs.bin").write_bytes(q.tobytes())
-        dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32",
-                             "items": [{"dish": d, "url": urls.get(pid, (None, None))[0], "recipe": urls.get(pid, (None, None))[1] or (wiki.get(d) or {}).get("page")}
-                                       for pid, d in zip(ids["photo_id"], ids["photo_dish"])]})
-        n_photos = len(ids["photo_id"])
+        items = []
+        for r in keep_rows:
+            p = meta_p.get(ids["photo_id"][r], {})
+            d = ids["photo_dish"][r]
+            items.append({"dish": d, "url": p.get("url"), "recipe": p.get("recipe_url") or (wiki.get(d) or {}).get("page")})
+        dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32", "items": items})
+        dump("gallery.json", gallery)
+        for x in dishes:   # 主圖改用「最像這道菜」的照片
+            if gallery.get(x["id"]):
+                x["photo"] = gallery[x["id"]][0]["url"]
+        dump("dishes.json", dishes)
+        n_photos = len(keep_rows)
         rv = np.load(emb / "recipe_text.npy")
         (out / "recipe_vecs.bin").write_bytes(np.clip(np.round(rv * 127), -127, 127).astype(np.int8).tobytes())
         dump("recipe_vecs.json", {"dim": int(rv.shape[1]), "scale": 127, "dish": ids["recipe_dish"]})
     else:
-        for f in ("photo_vecs.bin", "photos.json", "recipe_vecs.bin", "recipe_vecs.json"):
+        for f in ("photo_vecs.bin", "photos.json", "recipe_vecs.bin", "recipe_vecs.json", "gallery.json"):
             (out / f).unlink(missing_ok=True)
 
     meta = {"pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
             "intensity": config.INTENSITY, "methods": config.METHODS, "difficulty": config.DIFFICULTY,
-            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos,
+            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
             "dishes_with_photo": sum(1 for d in dishes if d["photo"]),

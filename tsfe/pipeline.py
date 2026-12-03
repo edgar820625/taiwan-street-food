@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import analysis, config, nutrition
 from .db import split
-from .ingredients import is_section, parse_line
+from .ingredients import is_section, parse_line, split_line
 from .lexicon import load
 
 
@@ -171,7 +171,7 @@ def parse_recipes(con, **_):
                               (dish_id, r["source"], r["url"], r["title"], r["author"], analysis.parse_servings(r["servings"]),
                                mins, r["description"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
             rid = cur.lastrowid
-            for line in r["ingredients"]:
+            for line in (x for raw in r["ingredients"] for x in split_line(raw)):
                 if is_section(line):
                     continue
                 p = parse_line(line, lx)
@@ -236,11 +236,13 @@ def nutrition_compute(con, **_):
     if not table:
         print("沒有營養對照資料，略過（見 README 的營養資料說明）。")
         return {"recipes": 0}
+    lx = load()
+    minor = {n for n, g in lx.group.items() if g in ("調味料", "中藥材與香料")} | config.PANTRY
     per_dish: dict[str, list] = {}
     for r in con.execute("SELECT id, dish_id, servings FROM recipe").fetchall():
         items = [(x["name"], x["grams"]) for x in con.execute("SELECT name, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
         methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
-        res = nutrition.recipe_nutrition(items, r["servings"], analysis.main_method(methods) == "炸", table)
+        res = nutrition.recipe_nutrition(items, r["servings"], analysis.main_method(methods) == "炸", table, minor)
         if res:
             con.execute("INSERT OR REPLACE INTO recipe_nutrition VALUES(?,?,?,?,?,?)",
                         (r["id"], res["kcal"], res["protein"], res["fat"], res["carb"], res["coverage"]))

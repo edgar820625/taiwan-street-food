@@ -45,7 +45,9 @@ IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜
 CANDIDATES = 100           # 進入重排序的候選數
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
 VISUAL_SAME_CATEGORY_CAP = 4
-VISUAL_EXCLUDE_MARGIN = 0.05   # 第 1 名比第 2 名高出這麼多才排除自己
+VISUAL_EXCLUDE_MARGIN = 0.05
+PHOTO_OUTLIER_SIM = 0.75       # 照片和同料理其他照片的相似度低於這個值……
+PHOTO_OUTLIER_MARGIN = 0.12    # ……而且比中位數低超過這麼多，就不放上網站（初始值）   # 第 1 名比第 2 名高出這麼多才排除自己
 
 # ---------------- 食材與營養（初始值）----------------
 CORE_RATIO = 0.5           # 出現在 ≥50% 食譜的食材視為核心食材
