@@ -178,8 +178,9 @@ def parse_recipes(con, **_):
                 con.execute("INSERT INTO recipe_ingredient(recipe_id,raw,name,qty,unit,grams,is_optional) VALUES(?,?,?,?,?,?,?)",
                             (rid, p.raw, p.name, p.qty, p.unit, p.grams, int(p.optional)))
             for i, s in enumerate(steps, 1):
-                m = analysis.step_meta(s)
-                con.execute("INSERT INTO recipe_step VALUES(?,?,?,?,?,?)", (rid, i, s, m["heat"], m["tool"], m["minutes"]))
+                m = analysis.step_digest(s, lx)
+                con.execute("INSERT INTO recipe_step VALUES(?,?,?,?,?,?,?,?)",
+                            (rid, i, s, m["heat"], m["tool"], m["minutes"], "、".join(m["actions"]), "、".join(m["items"])))
             for m in analysis.methods_of(steps):
                 con.execute("INSERT OR IGNORE INTO recipe_method VALUES(?,?)", (rid, m))
             n += 1

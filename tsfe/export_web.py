@@ -35,8 +35,8 @@ def export() -> dict:
         for r in con.execute("SELECT * FROM recipe ORDER BY dish_id, is_representative DESC, id"):
             ings = [{"raw": x["raw"], "name": x["name"], "g": round(x["grams"]) if x["grams"] else None}
                     for x in con.execute("SELECT raw, name, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
-            steps = [{"heat": x["heat"], "tool": x["tool"], "min": x["minutes"]}
-                     for x in con.execute("SELECT heat, tool, minutes FROM recipe_step WHERE recipe_id=? ORDER BY no", (r["id"],))]
+            steps = [{"act": x["actions"], "items": x["items"], "heat": x["heat"], "tool": x["tool"], "min": x["minutes"]}
+                     for x in con.execute("SELECT actions, items, heat, tool, minutes FROM recipe_step WHERE recipe_id=? ORDER BY no", (r["id"],))]
             methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
             n = con.execute("SELECT kcal, coverage FROM recipe_nutrition WHERE recipe_id=?", (r["id"],)).fetchone()
             recipes.setdefault(r["dish_id"], []).append({

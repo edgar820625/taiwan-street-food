@@ -47,6 +47,35 @@ def step_meta(text: str) -> dict:
     return {"heat": heat, "tool": tool, "minutes": minutes or None}
 
 
+# 步驟裡的動作（依烹調流程大致排序）；用來產生「做法摘要」，不需要轉載步驟原文
+ACTIONS = ["洗", "泡", "切", "剁", "拍", "刨", "醃", "揉", "擀", "包", "爆香", "炒", "煎", "炸", "氣炸", "烤", "蒸", "燙", "煮", "燉", "滷",
+           "燜", "調味", "勾芡", "拌", "淋", "撒", "放涼", "冷藏", "盛盤"]
+ACTION_SYN = {"汆燙": "燙", "川燙": "燙", "水煮": "煮", "煮滾": "煮", "熬": "煮", "攪拌": "拌", "拌勻": "拌", "醃漬": "醃", "醃製": "醃",
+              "切絲": "切", "切片": "切", "切丁": "切", "切塊": "切", "切段": "切", "剝": "切", "泡軟": "泡", "浸泡": "泡", "裝盤": "盛盤",
+              "起鍋": "盛盤", "上桌": "盛盤", "冰鎮": "冷藏", "放入冰箱": "冷藏", "太白粉水": "勾芡", "炸至": "炸", "油炸": "炸", "炒香": "炒",
+              "拌炒": "炒", "翻炒": "炒", "煎至": "煎", "電鍋": "蒸", "盛碗": "盛盤", "盛入": "盛盤", "加鹽": "調味", "調味料": "調味",
+              "去皮": "切"}
+
+
+def step_digest(text: str, lx) -> dict:
+    """一個步驟 → {actions, items, heat, tool, minutes}。只取出結構化資訊，不保留原文。"""
+    t = norm(text)
+    acts = []
+    rest = t
+    for w, a in sorted(ACTION_SYN.items(), key=lambda kv: -len(kv[0])):
+        if w in rest:
+            if a not in acts:
+                acts.append(a)
+            rest = rest.replace(w, " ")      # 「拌炒」算炒，不要再多算一個「拌」
+    for a in sorted(ACTIONS, key=len, reverse=True):
+        if a in rest and a not in acts:
+            acts.append(a)
+            rest = rest.replace(a, " ")
+    acts.sort(key=lambda a: ACTIONS.index(a) if a in ACTIONS else 99)
+    items = [x for x in lx.find_in_text(t) if x not in ("水",)][:6]
+    return {"actions": acts[:4], "items": items, **step_meta(text)}
+
+
 def methods_of(steps: list[str]) -> list[str]:
     text = norm(" ".join(steps))
     found = []

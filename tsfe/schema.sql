@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS recipe_step (
   heat TEXT,                     -- 大火 / 中火 / 小火
   tool TEXT,                     -- 平底鍋 / 炒鍋 / 電鍋 ...
   minutes REAL,
+  actions TEXT,                  -- 步驟的動作（切、爆香、炒…），以「、」分隔
+  items TEXT,                    -- 步驟用到的標準食材，以「、」分隔
   PRIMARY KEY (recipe_id, no)
 );
 
