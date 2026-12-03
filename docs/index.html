@@ -161,7 +161,7 @@
   paint();
   const qp = new URLSearchParams(location.search).get('q');
   $('#q').value = qp || '';   // 搜尋框預設保持空白；只有網址帶 ?q= 時才帶入並搜尋
-  run();
+  if (qp) run(); else $('#main').innerHTML = '<p class="empty">輸入一句話、食材，或上傳一張照片開始搜尋。</p>';
 })();
 </script>
 </body>
