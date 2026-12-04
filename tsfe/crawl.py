@@ -113,9 +113,10 @@ def _as_list(x) -> list:
 
 
 def _text(x) -> str:
+    import html
     if isinstance(x, dict):
-        return x.get("text") or x.get("name") or ""
-    return str(x or "")
+        x = x.get("text") or x.get("name") or ""
+    return html.unescape(str(x or ""))
 
 
 def parse_jsonld(html: str, source: str, url: str) -> RawRecipe | None:
@@ -147,7 +148,7 @@ def parse_jsonld(html: str, source: str, url: str) -> RawRecipe | None:
                 servings=" ".join(map(str, _as_list(n.get("recipeYield")))),
                 total_time=str(n.get("totalTime") or n.get("cookTime") or ""),
                 description=_text(n.get("description")),
-                ingredients=[str(i) for i in _as_list(n.get("recipeIngredient"))],
+                ingredients=[_text(i) for i in _as_list(n.get("recipeIngredient"))],
                 steps=[s.strip() for s in steps if s and s.strip()],
                 images=[i for i in imgs if i],
             )

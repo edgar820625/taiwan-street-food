@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import config
 
-VARIANTS = str.maketrans({"臺": "台", "葱": "蔥", "麪": "麵", "麫": "麵", "鷄": "雞", "蝨": "虱"})
+VARIANTS = str.maketrans({"臺": "台", "葱": "蔥", "麪": "麵", "麫": "麵", "鷄": "雞", "蝨": "虱", "塩": "鹽"})
 FULL2HALF = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)} | {"　": " "})
 
 
@@ -34,7 +34,9 @@ class Lexicon:
         if w in self.alias:
             return self.alias[w]
         # 去掉常見修飾再試一次：「新鮮牡蠣」「去殼蝦仁」「雞蛋2顆」
-        w2 = re.sub(r"^(新鮮|冷凍|去殼|去皮|切片|切絲|切丁|少許|適量)+", "", w)
+        w2 = re.sub(r"(新鮮|冷凍|去殼|去皮|洗淨|切片|切絲|切丁|切段|切末|切塊|拍碎|磨泥|少許|適量|些許)", "", w)
+        if w2 in self.alias:
+            return self.alias[w2]
         w2 = re.sub(r"[0-9０-９一二三四五六七八九十半兩.]+.*$", "", w2)
         if w2 in self.alias:
             return self.alias[w2]
