@@ -119,7 +119,7 @@
   const CN = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 半: 0.5 };
   const CAT = { 飯: '飯類', 粥: '粥類', 麵: '麵食類', 羹: '羹湯類', 湯: '羹湯類', 火鍋: '鍋物類', 鍋: '鍋物類', 炸物: '炸物類', 小菜: '滷味小菜類', 滷味: '滷味小菜類', 熱炒: '台菜熱炒類', 粿: '粿類', 甜點: '甜品冰品類', 甜品: '甜品冰品類', 冰品: '甜品冰品類', 點心: '糕餅類', 糕餅: '糕餅類', 飲料: '飲品類', 手搖: '手搖飲類', 早餐: '早餐類', 早午餐: '西式早午餐', 辦桌: '辦桌菜類', 國宴: '國宴菜類', 日式: '日式料理', 韓式: '韓式料理', 泰式: '東南亞料理', 越南: '東南亞料理', 川菜: '中式各地料理' };
   const REGIONS = ['台北', '新北', '基隆', '桃園', '新竹', '台中', '彰化', '南投', '雲林', '嘉義', '台南', '高雄', '屏東', '宜蘭', '花蓮', '台東', '澎湖', '金門', '馬祖', '蘭嶼', '客家', '眷村', '原住民', '清真'];
-  const TEX_SYN = { 酥脆: '脆', 脆脆: '脆', QQ: 'Q彈', Q: 'Q彈', 彈牙: 'Q彈', 黏: '黏糯', 糯: '黏糯', 嫩: '滑嫩', 綿: '綿密', 嚼勁: '有嚼勁', 爆汁: '多汁', 稠: '濃稠' };
+  const TEX_SYN = { 香脆: '脆', 香酥: '酥', 酥酥: '酥', 酥脆: '脆', 脆脆: '脆', QQ: 'Q彈', Q: 'Q彈', 彈牙: 'Q彈', 黏: '黏糯', 糯: '黏糯', 嫩: '滑嫩', 綿: '綿密', 嚼勁: '有嚼勁', 爆汁: '多汁', 稠: '濃稠' };
   const FLA_SYN = { 甜甜: '甜', 鹹鹹: '鹹', 酸酸: '酸', 辣辣: '辣', 麻辣: '辣', 鮮甜: '鮮' };
   const num = (s) => { if (/^\d+(\.\d+)?$/.test(s)) return +s; if (!s) return null; if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? CN[a] || 1 : 1) * 10 + (b ? CN[b] || 0 : 0); } return CN[s[0]] ?? null; };
 
@@ -184,6 +184,15 @@
       const ng = neg(h.s, masked); const names = [...new Set([h.c, ...(DATA.ing.children[h.c] || [])])];
       add(ng ? 'exclude' : 'include', names, !soft(h.s), (ng ? '不含 ' : '含 ') + h.c, [h.s, h.e]); if (!ng) ings = ings.concat(names);
     });
+    // 想吃甜的、點心、餅乾，又沒提到正餐（飯、麵、肉…）時，偏向甜點與糕餅；「甜湯」偏向甜品
+    const SWEET_SNACK = ['甜點', '點心', '零食', '下午茶', '甜食', '糕點', '小點'];
+    const wantsSweet = conds.some((c) => c.kind === 'flavor' && c.value === '甜') || SWEET_SNACK.some((w) => t.includes(w)) || /餅乾|餅干/.test(t);
+    const savory = /飯|麵|粥|羹|肉|鍋|菜|海鮮|雞|豬|牛|魚|蝦/.test(t.replace(/菜脯|甜不辣/g, ''));
+    if (wantsSweet && !savory && !conds.some((c) => ['include', 'dish'].includes(c.kind))) {
+      const pref = /餅乾|餅干/.test(t) ? ['糕餅類'] : t.includes('湯') ? ['甜品冰品類'] : ['糕餅類', '甜品冰品類'];
+      for (let k = conds.length - 1; k >= 0; k--) if (conds[k].kind === 'category' && !conds[k].hard) conds.splice(k, 1);
+      conds.push({ kind: 'category_any', value: pref, hard: false, text: pref.length > 1 ? '偏甜點、糕餅' : (pref[0] === '糕餅類' ? '偏糕餅、餅乾' : '偏甜湯、甜品') });
+    }
     const residual = [...t].map((ch, i) => (isUsed(i) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim() || t;
     return { query, conds, ingredients: [...new Set(ings)], residual };
   };
@@ -201,6 +210,7 @@
     switch (c.kind) {
       case 'scope': return d.scope === v;
       case 'category': return d.category === v;
+      case 'category_any': return v.includes(d.category);
       case 'region': return d.region.includes(v);
       case 'include': return v.some((i) => d.ingredients.includes(i));
       case 'exclude': return !v.some((i) => d.ingredients.includes(i));

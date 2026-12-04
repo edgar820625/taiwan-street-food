@@ -88,8 +88,7 @@
     if (state.category.size) c.push({ kind: 'category_any', value: [...state.category], hard: true, text: '分類：' + [...state.category].join('／') });
     return c;
   };
-  const baseCheck = T.check;
-  T.check = (d, c) => c.kind === 'category_any' ? c.value.includes(d.category) : baseCheck(d, c);
+
 
   // 範例問題
   const EX = ['我想找一道適合兩個人吃、含有海鮮，而且製作時間不超過 30 分鐘的台灣料理。', '不要辣的豬肉料理，最好是Q彈的', '台南的特色小吃', '酥脆的炸物點心', '冬天暖身的藥膳鍋'];

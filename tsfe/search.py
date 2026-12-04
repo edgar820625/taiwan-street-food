@@ -255,6 +255,8 @@ class Engine:
             return d.scope == v
         if k == "category":
             return d.category == v
+        if k == "category_any":
+            return d.category in v
         if k == "region":
             return v in d.region
         if k == "include":

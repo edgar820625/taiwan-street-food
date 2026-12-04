@@ -29,7 +29,7 @@ CATEGORY_WORDS = {
 }
 REGIONS = ["台北", "新北", "基隆", "桃園", "新竹", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
            "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "眷村", "原住民", "清真"]
-TEXTURE_SYN = {"酥脆": "脆", "脆脆": "脆", "QQ": "Q彈", "Q": "Q彈", "彈牙": "Q彈", "黏": "黏糯", "糯": "黏糯",
+TEXTURE_SYN = {"香脆": "脆", "香酥": "酥", "酥酥": "酥", "酥脆": "脆", "脆脆": "脆", "QQ": "Q彈", "Q": "Q彈", "彈牙": "Q彈", "黏": "黏糯", "糯": "黏糯",
                "嫩": "滑嫩", "綿": "綿密", "嚼勁": "有嚼勁", "爆汁": "多汁", "稠": "濃稠"}
 FLAVOR_SYN = {"甜甜": "甜", "鹹鹹": "鹹", "酸酸": "酸", "辣辣": "辣", "麻辣": "辣", "鮮甜": "鮮"}
 
@@ -199,6 +199,16 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
             ("不含 " if neg else "含 ") + name, (alias_pos, alias_pos + len(name)))
         if not neg:
             p.ingredients += names
+    # 想吃甜的、點心、餅乾，又沒提到正餐（飯、麵、肉…）時，偏向甜點與糕餅；「甜湯」偏向甜品
+    sweet_snack = ["甜點", "點心", "零食", "下午茶", "甜食", "糕點", "小點"]
+    biscuit = re.search(r"餅乾|餅干", t)
+    wants_sweet = any(c.kind == "flavor" and c.value == "甜" for c in p.conds) or any(w in t for w in sweet_snack) or biscuit
+    savory = re.search(r"飯|麵|粥|羹|肉|鍋|菜|海鮮|雞|豬|牛|魚|蝦", re.sub(r"菜脯|甜不辣", "", t))
+    if wants_sweet and not savory and not any(c.kind in ("include", "dish") for c in p.conds):
+        pref = ["糕餅類"] if biscuit else ["甜品冰品類"] if "湯" in t else ["糕餅類", "甜品冰品類"]
+        p.conds = [c for c in p.conds if not (c.kind == "category" and not c.hard)]
+        text = "偏甜點、糕餅" if len(pref) > 1 else ("偏糕餅、餅乾" if pref[0] == "糕餅類" else "偏甜湯、甜品")
+        p.conds.append(Cond("category_any", pref, False, text))
     # 剩下的文字給語意檢索
     rest = list(t)
     for s, e in used:
