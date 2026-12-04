@@ -272,7 +272,19 @@ def dish_stats(con, **_):
         con.executemany("INSERT INTO dish_ingredient_stat VALUES(?,?,?,?)",
                         [(d["id"], k, v / len(recs), int(v / len(recs) >= config.CORE_RATIO and k not in config.PANTRY)) for k, v in cnt.items()])
         methods = [m[0] for m in con.execute("SELECT method FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (d["id"],))]
-        main = analysis.main_method(sorted(set(methods), key=lambda m: -methods.count(m))[:2])
+        # 每份食譜先決定自己的主要做法，再取最多食譜採用的那個（避免只有一份食譜炸了紅蔥頭就變成炸物）
+        per_recipe = []
+        for r in recs:
+            # 這份食譜的主要做法＝出現在最多步驟裡的那個做法（同次數再依代表性排序）
+            mcnt: dict[str, int] = {}
+            for (acts,) in con.execute("SELECT actions FROM recipe_step WHERE recipe_id=?", (r["id"],)):
+                for a in split(acts):
+                    if a in config.METHODS:
+                        mcnt[a] = mcnt.get(a, 0) + 1
+            if mcnt:
+                top = max(mcnt.values())
+                per_recipe.append(analysis.main_method([m for m, c in mcnt.items() if c == top]))
+        main = max(set(per_recipe), key=per_recipe.count) if per_recipe else None
         mins = statistics.median([r["minutes"] for r in recs if r["minutes"]] or [0]) or None
         serv = statistics.median([r["servings"] for r in recs if r["servings"]] or [0]) or None
         n_steps = statistics.median([con.execute("SELECT count(*) FROM recipe_step WHERE recipe_id=?", (r["id"],)).fetchone()[0] for r in recs])
@@ -290,11 +302,11 @@ def dish_stats(con, **_):
 
 def tag_dishes(con, **_):
     n = 0
-    for d in con.execute("SELECT id, name, seed_ingredients FROM dish").fetchall():
+    for d in con.execute("SELECT id, name, seed_ingredients, main_method FROM dish").fetchall():
         ings = [r[0] for r in con.execute("SELECT name FROM dish_ingredient_stat WHERE dish_id=? AND ratio>=0.3", (d["id"],))] or split(d["seed_ingredients"])
         steps = " ".join(r[0] for r in con.execute("SELECT text FROM recipe_step JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (d["id"],)))
         methods = [r[0] for r in con.execute("SELECT DISTINCT method FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (d["id"],))]
-        tags = analysis.auto_tags(d["name"], ings, steps, methods)
+        tags = analysis.auto_tags(d["name"], ings, steps, methods, d["main_method"])
         con.execute("DELETE FROM dish_tag WHERE dish_id=? AND source='rule'", (d["id"],))
         for kind, vals in tags.items():
             for v in vals:

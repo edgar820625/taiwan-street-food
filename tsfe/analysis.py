@@ -136,7 +136,7 @@ def difficulty(minutes: float | None, n_steps: int, n_ingredients: int, methods:
 
 # ---------------- 口感、風味 ----------------
 TEXTURE_RULES = {
-    "脆": ["酥脆", "脆", "爽脆", "炸"],
+    "脆": ["酥脆", "脆", "爽脆"],
     "酥": ["酥", "千層", "起酥"],
     "軟": ["軟", "鬆軟", "綿軟"],
     "滑嫩": ["滑嫩", "嫩", "滑順", "豆腐", "蒸蛋"],
@@ -173,13 +173,16 @@ CRISPY_METHODS = {"炸", "氣炸", "烤"}
 SOUPY = re.compile(r"(湯|羹|粥|鍋|爐|米粉|冬粉|麵線|飲|茶|汁|冰)")   # 湯品、粥、鍋物、飲料：不標「脆」「酥」
 
 
-def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str]) -> dict[str, list[str]]:
+def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str], main: str | None = None) -> dict[str, list[str]]:
     """規則式標註。名稱裡出現的詞權重最高；步驟和食材的詞要出現至少 2 次才算。
     「脆」「酥」只給炸、烤的料理，或名稱本身就有這個字的料理。"""
     ing = norm(" ".join(ingredients))
     steps = norm(steps_text)
     nm = norm(name)
-    main = main_method(methods)
+    # 主要做法：有傳就用（資料管線依各食譜出現次數決定），否則從做法清單推
+    main = main or main_method(methods)
+    if nm.startswith("炸") and "炸醬" not in nm:
+        main = "炸"
 
     def pick(rules: dict[str, list[str]], limit: int, texture: bool = False) -> list[str]:
         scored = []

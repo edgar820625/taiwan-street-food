@@ -43,6 +43,7 @@ class Dish:
     seed: list[str] = field(default_factory=list)   # 料理清單裡人工整理的主要食材
 
     sauces: set[str] = field(default_factory=set)    # 主要食材裡屬於醬料、調味料的（不必備，但會提示）
+    n_recipes: int = 0
 
     @property
     def fridge_core(self) -> set[str]:
@@ -165,7 +166,8 @@ class Engine:
             out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]), ings, core,
                             methods, r["main_method"], r["minutes_median"], r["servings_median"], r["difficulty"], tags,
                             dict(n) if n else None, split(r["seed_ingredients"]),
-                            {i for i in split(r["seed_ingredients"]) if self.lx.parent.get(i) in SAUCE_PARENTS}))
+                            {i for i in split(r["seed_ingredients"]) if self.lx.parent.get(i) in SAUCE_PARENTS},
+                            con.execute("SELECT count(*) FROM recipe WHERE dish_id=?", (r["id"],)).fetchone()[0]))
         return out
 
     def _load_vectors(self) -> dict | None:
@@ -303,12 +305,27 @@ class Engine:
             keep = self._apply_hard(hard)
 
         penalty = np.array([sum(1 for c in soft if self.check(d, c) is False) / (len(soft) or 1) for d in self.dishes])
-        soft_ok = np.array([sum(1 for c in soft if c.kind != "dish" and self.check(d, c) is True) / (len(soft) or 1) for d in self.dishes])
-        tie = -1e-5 * np.arange(len(self.dishes))   # 同分時，清單前面的經典小吃優先
-        score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.15 * soft_ok + tie
+        soft_ok = np.array([self.soft_grade(d, soft) for d in self.dishes])
+        # 同分時：食譜多（較常見）的優先，再來是清單前面的經典小吃
+        tie = np.array([0.02 * min(d.n_recipes, 10) / 10 for d in self.dishes]) - 1e-5 * np.arange(len(self.dishes))
+        score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.3 * soft_ok + tie
         order = [i for i in np.argsort(-score) if keep[i]][:top_k]
         results = [self._explain(i, score, s_text, s_img, s_ing, penalty, hits[i], hard, soft) for i in order]
         return SearchResponse(self._answer(parsed, conds, results, relaxed), parsed.to_dict(), relaxed, results)
+
+    def soft_grade(self, d: Dish, soft: list[nlqa.Cond]) -> float:
+        """軟條件符合程度：口感、風味依標籤強弱（第 1 個 1 分、第 2 個 0.7、第 3 個 0.5），其他條件符合就 1 分。"""
+        cs = [c for c in soft if c.kind != "dish"]
+        if not cs:
+            return 0.0
+        total = 0.0
+        for c in cs:
+            if c.kind in ("texture", "flavor", "aroma", "intensity"):
+                tags = (d.tags or {}).get(c.kind, [])
+                total += [1, 0.7, 0.5][tags.index(c.value)] if c.value in tags[:3] else (0.4 if c.value in tags else 0)
+            else:
+                total += 1.0 if self.check(d, c) is True else 0.0
+        return total / len(cs)
 
     def _apply_hard(self, hard: list[nlqa.Cond]) -> np.ndarray:
         keep = np.ones(len(self.dishes), dtype=bool)
@@ -327,6 +344,9 @@ class Engine:
         ok = [c.text for c in hard if self.check(d, c)]
         if ok:
             why.append("符合：" + "、".join(ok))
+        soft_ok = [c.text for c in soft if c.kind != "dish" and self.check(d, c) is True]
+        if soft_ok:
+            why.append("也符合：" + "、".join(soft_ok))
         for c in soft:
             r = self.check(d, c)
             if r is False:

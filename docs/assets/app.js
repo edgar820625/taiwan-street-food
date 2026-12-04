@@ -217,6 +217,19 @@
     }
   };
 
+  /* 軟條件符合程度：口感、風味的標籤依強弱排序，第 1 個標籤 1 分、第 2 個 0.7、第 3 個 0.5；其他條件符合就 1 分 */
+  const softGrade = (d, soft) => {
+    const cs = soft.filter((c) => c.kind !== 'dish');
+    if (!cs.length) return 0;
+    return cs.reduce((sum, c) => {
+      if (['texture', 'flavor', 'aroma', 'intensity'].includes(c.kind)) {
+        const k = (d.tags[c.kind] || []).indexOf(c.value);
+        return sum + (k < 0 ? 0 : [1, 0.7, 0.5][k] ?? 0.4);
+      }
+      return sum + (T.check(d, c) === true ? 1 : 0);
+    }, 0) / cs.length;
+  };
+
   T.search = (text, extra = [], topK = 12, imgScores = null) => {
     const p = text ? T.parse(text) : { query: '', conds: [], ingredients: [], residual: '' };
     if (!text && !extra.length && !imgScores) return { answer: '', parsed: p, relaxed: [], results: [] };
@@ -245,13 +258,15 @@
     while (keep.filter(Boolean).length < 3 && hard.length) { const x = hard.pop(); relaxed.push(x.text); soft.push({ ...x, hard: false }); keep = keepOf(); }
     const pen = dishes.map((d) => soft.filter((c) => T.check(d, c) === false).length / (soft.length || 1));
     const score = dishes.map((d, i) => W.text * sText[i] + W.image * sImg[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
-      + 0.15 * soft.filter((c) => T.check(d, c) === true && c.kind !== 'dish').length / (soft.length || 1) - 1e-5 * i);
+      + 0.3 * softGrade(d, soft) + 0.02 * Math.min(d.n_recipes || 0, 10) / 10 - 1e-5 * i);
     const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
     const results = order.map((i) => {
       const d = dishes[i], why = [], warn = [];
       if (hits[i].length) why.push('含有 ' + hits[i].join('、'));
       const ok = hard.filter((c) => T.check(d, c) === true).map((c) => c.text);
       if (ok.length) why.push('符合：' + ok.join('、'));
+      const softOk = soft.filter((c) => c.kind !== 'dish' && T.check(d, c) === true).map((c) => c.text);
+      if (softOk.length) why.push('也符合：' + softOk.join('、'));
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
       if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
