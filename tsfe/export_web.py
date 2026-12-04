@@ -23,7 +23,7 @@ from .search import Engine
 def multi_dish_title(title: str) -> bool:
     """食譜標題或檔名列了兩樣以上的菜（「滷蛋、鯖魚、四季豆玉米筍、時蔬便當」「Food 雞湯, 豆干, 滷蛋…」）。"""
     t = re.sub(r"[\(（【\[].*?[\)）】\]]", "", title or "")
-    return len([x for x in re.split(r"[、，,＋+&／/]", t) if x.strip()]) >= 2
+    return len([x for x in re.split(r"[、，,＋+&＆／/]", t) if x.strip()]) >= 2
 
 def export() -> dict:
     out = config.ROOT / "docs" / "data"
