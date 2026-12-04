@@ -334,9 +334,16 @@
   T.embedImage = async (file, onStatus = () => {}) => {
     if (!CLIP) {
       onStatus('第一次使用，正在下載 CLIP 模型（約 90 MB）…');
-      const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+      // 套件從 CDN 載入；第一個 CDN 連不上時換下一個
+      let tf = null;
+      for (const u of ['https://cdn.jsdelivr.net/npm/@huggingface/transformers@3', 'https://esm.sh/@huggingface/transformers@3', 'https://unpkg.com/@huggingface/transformers@3?module']) {
+        try { tf = await import(u); break; } catch (e) { console.warn('載入失敗', u, e); }
+      }
       const id = 'Xenova/clip-vit-base-patch32';
-      CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(id), model: await tf.CLIPVisionModelWithProjection.from_pretrained(id, { dtype: 'q8' }) };
+      try {
+        if (!tf) throw new Error('transformers.js 無法載入');
+        CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(id), model: await tf.CLIPVisionModelWithProjection.from_pretrained(id, { dtype: 'q8' }) };
+      } catch (e) { const err = new Error('CLIP 模型下載失敗：' + e.message); err.code = 'model'; throw err; }
     }
     onStatus('正在分析照片…');
     const url = URL.createObjectURL(file);
