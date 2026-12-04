@@ -212,3 +212,30 @@ def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[
 assert set(TEXTURE_RULES) == set(config.TEXTURES)
 assert set(FLAVOR_RULES) == set(config.FLAVORS)
 assert set(AROMA_RULES) == set(config.AROMAS)
+
+
+# ---- 食譜標題與料理是否相關 ----
+# 食譜網站的搜尋常回傳只沾到一兩個字的食譜（例：搜「豬油拌飯」得到「麻油豬湯飯」），
+# 這些食譜會把錯的食材、風味、營養、照片帶進料理，所以只保留標題對得上的。
+_TITLE_VARIANTS = str.maketrans({"蕃": "番", "蠣": "蜊", "猪": "豬", "臺": "台", "麪": "麵", "魯": "滷"})
+TITLE_BIGRAM_MIN = 0.6
+
+
+def _norm_title(s: str) -> str:
+    return re.sub(r"\s+", "", s or "").translate(_TITLE_VARIANTS).replace("意大利", "義大利")
+
+
+def title_relevant(title: str, name: str, aliases: list[str] | None = None) -> bool:
+    """標題含料理名（或別名）即相關；名稱三字以上時，名稱的兩字片段有六成出現在標題也算（如「浮水虱目魚羹」對「浮水魚羹」）。"""
+    t = _norm_title(title)
+    for n in [name, *(aliases or [])]:
+        n = _norm_title(n)
+        if not n:
+            continue
+        if n in t:
+            return True
+        if len(n) >= 3:
+            bg = [n[i:i + 2] for i in range(len(n) - 1)]
+            if sum(b in t for b in bg) / len(bg) >= TITLE_BIGRAM_MIN:
+                return True
+    return False

@@ -56,3 +56,11 @@ def test_search_and_fridge():
     f = e.fridge("蚵仔、雞蛋、番薯粉、小白菜")
     assert any(x["name"] == "蚵仔煎" for x in f["ready"])
     assert "蚵仔 → 牡蠣" in f["mapped"]
+
+
+def test_title_relevant():
+    from tsfe.analysis import title_relevant as t
+    assert not t("麻油豬湯飯", "豬油拌飯")          # 只沾到一兩個字
+    assert t("浮水虱目魚羹", "浮水魚羹")            # 中間多了字
+    assert t("超簡單的蕃茄肉醬義大利麵", "番茄肉醬義大利麵")  # 異體字
+    assert t("古早味肉燥飯", "滷肉飯", ["肉燥飯"])    # 別名

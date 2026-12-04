@@ -94,8 +94,10 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
         old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
         got = [r.__dict__ for r in crawl_dish(None, d["name"], split(d["aliases"]), per, fresh=fresh)]
         seen = {r["url"] for r in old}
+        names = split(d["aliases"])
         added = [r for r in got if r["url"] not in seen]
-        merged = (added + old)[: config.CRAWL_KEEP_PER_DISH]
+        # 標題對不上料理的食譜不佔名額（舊資料裡的也一併清掉）
+        merged = [r for r in added + old if analysis.title_relevant(r["title"], d["name"], names)][: config.CRAWL_KEEP_PER_DISH]
         out.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         os.utime(out)   # 記錄這次更新時間，讓每日更新輪流處理不同料理
         new += len(added)
@@ -111,6 +113,9 @@ def images(con, per_recipe: int = 1, **_):
     for path in sorted((config.RAW_DIR / "recipes").glob("D*.json")):
         dish_id = path.stem
         for r in json.loads(path.read_text(encoding="utf-8")):
+            rid = con.execute("SELECT id FROM recipe WHERE url=?", (r["url"],)).fetchone()
+            if not rid:
+                continue   # 食譜沒被採用（標題對不上料理），照片也不用
             for url in r["images"][:per_recipe]:
                 name = hashlib.sha1(url.encode()).hexdigest()[:16] + ".jpg"
                 dest = config.IMG_DIR / dish_id / name
@@ -123,7 +128,6 @@ def images(con, per_recipe: int = 1, **_):
                         continue
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(resp.content)
-                rid = con.execute("SELECT id FROM recipe WHERE url=?", (r["url"],)).fetchone()
                 if not con.execute("SELECT 1 FROM photo WHERE path=?", (str(dest.relative_to(config.ROOT)),)).fetchone():
                     con.execute("INSERT INTO photo(dish_id, recipe_id, path, url) VALUES(?,?,?,?)",
                                 (dish_id, rid[0] if rid else None, str(dest.relative_to(config.ROOT)), url))
@@ -158,10 +162,14 @@ def wiki_photos_db(con, **_):
 
 def parse_recipes(con, **_):
     lx = load()
-    n = 0
+    n = dropped = 0
+    names = {r["id"]: (r["name"], split(r["aliases"])) for r in con.execute("SELECT id, name, aliases FROM dish")}
     for path in sorted((config.RAW_DIR / "recipes").glob("D*.json")):
         dish_id = path.stem
         for r in json.loads(path.read_text(encoding="utf-8")):
+            if dish_id in names and not analysis.title_relevant(r["title"], *names[dish_id]):
+                dropped += 1   # 標題對不上料理（搜尋結果只沾到一兩個字），不採用
+                continue
             if con.execute("SELECT 1 FROM recipe WHERE url=?", (r["url"],)).fetchone():
                 continue
             steps = analysis.norm_steps(r["steps"])
@@ -184,7 +192,7 @@ def parse_recipes(con, **_):
             for m in analysis.methods_of(steps):
                 con.execute("INSERT OR IGNORE INTO recipe_method VALUES(?,?)", (rid, m))
             n += 1
-    return {"recipes": n}
+    return {"recipes": n, "dropped_unrelated": dropped}
 
 
 def normalize(con, **_):
