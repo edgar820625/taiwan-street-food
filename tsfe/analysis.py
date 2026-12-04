@@ -173,7 +173,11 @@ CRISPY_METHODS = {"炸", "氣炸", "烤"}
 SOUPY = re.compile(r"(湯|羹|粥|鍋|爐|米粉|冬粉|麵線|飲|茶|汁|冰)")   # 湯品、粥、鍋物、飲料：不標「脆」「酥」
 
 
-def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str], main: str | None = None) -> dict[str, list[str]]:
+CRISPY_CATEGORIES = {"糕餅類", "炸物類"}   # 花生糖、米香、方塊酥這類不一定是炸或烤，但本來就可能脆
+
+
+def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str], main: str | None = None,
+              category: str | None = None) -> dict[str, list[str]]:
     """規則式標註。名稱裡出現的詞權重最高；步驟和食材的詞要出現至少 2 次才算。
     「脆」「酥」只給炸、烤的料理，或名稱本身就有這個字的料理。"""
     ing = norm(" ".join(ingredients))
@@ -191,7 +195,7 @@ def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[
             in_name = any(w in nm for w in ws)
             # 名稱命中 3 分、主要食材每次 2 分、步驟每次 1 分；合計 ≥2 才標
             s = 3 * in_name + sum(2 * i_txt.count(w) + s_txt.count(w) for w in ws)
-            if tag in CRISPY and not in_name and (main not in CRISPY_METHODS or SOUPY.search(nm)):
+            if tag in CRISPY and not in_name and category not in CRISPY_CATEGORIES and (main not in CRISPY_METHODS or SOUPY.search(nm)):
                 s = 0
             if s >= 2 or in_name:
                 scored.append((s, tag))
