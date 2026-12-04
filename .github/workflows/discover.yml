@@ -11,7 +11,7 @@ on:
     inputs:
       max:
         description: 最多提議幾道
-        default: "5"
+        default: "6"
 
 permissions:
   contents: write
