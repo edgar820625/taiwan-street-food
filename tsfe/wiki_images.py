@@ -63,7 +63,21 @@ def _same_kind(a: str, b: str) -> bool:
     return len(a) >= 2 and len(b) >= 2 and a[-2:] == b[-2:]
 
 
-def page_image(s, titles: list[str]) -> tuple[str, str, str | None] | None:
+def same_dish_variant(a: str, b: str, lx) -> bool:
+    """兩個名稱只差在同一類食材（波霸奶茶／珍珠奶茶：波霸、珍珠都是粉圓）才算同一道菜的變化；
+    差在不同食材（大腸／蚵仔）、或一邊多了做法、口味（炸銀絲卷、麻辣臭豆腐）都不算。"""
+    a, b = _n(a), _n(b)
+    i = 0
+    while i < min(len(a), len(b)) and a[-1 - i] == b[-1 - i]:
+        i += 1
+    pa, pb = a[:len(a) - i], b[:len(b) - i]
+    if not pa or not pb:
+        return False
+    ca, cb = lx.canon(pa), lx.canon(pb)
+    return bool(ca and cb and (ca == cb or (lx.parent.get(ca) and lx.parent.get(ca) == lx.parent.get(cb))))
+
+
+def page_image(s, titles: list[str], others: set[str] = frozenset(), lx=None) -> tuple[str, str, str | None] | None:
     """回傳 (檔名, 條目網址, 被導向的條目名稱或 None)。"""
     data = _get(s, API_ZH, action="query", titles="|".join(titles[:10]), redirects=1, prop="pageimages", piprop="name",
                 variant="zh-tw")
@@ -81,7 +95,10 @@ def page_image(s, titles: list[str]) -> tuple[str, str, str | None] | None:
         if _n(t2) in wanted:                                   # 條目名稱就是料理名稱或別名
             if t2 not in order:
                 order.append(t2)
-        elif t1 in redir and _same_kind(t, t2) and t2 not in redirected:   # 同義導向到同類料理
+        elif (t1 in redir and _same_kind(t, t2) and t2 not in redirected
+              and (_n(t2) not in others or (lx is not None and same_dish_variant(t, t2, lx)))):
+            # 同義導向到同類料理；導向的條目若是清單裡另一道料理，只有兩者只差在同類食材時才採用
+            # （波霸奶茶→珍珠奶茶可以；大腸麵線→蚵仔麵線、炸銀絲卷→銀絲卷不行）
             redirected.append(t2)
     for t in order + redirected:
         img = pages[t].get("pageimage")
@@ -124,6 +141,13 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
     with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
         dishes = list(csv.DictReader(f))[: limit or None]
     tried = 0
+    from .lexicon import load
+    lx = load()
+    all_names: dict[str, str] = {}
+    with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            for x in [r["name"]] + [a for a in r["aliases"].split("、") if a]:
+                all_names.setdefault(_n(x), r["id"])
     for d in dishes:
         if d["id"] in found:
             continue
@@ -135,7 +159,7 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
             if fname:
                 break
         if not fname:
-            hit = page_image(s, names)
+            hit = page_image(s, names, {k for k, v in all_names.items() if v != d["id"]}, lx)
             if hit:
                 fname, page, article = hit
                 how = "zhwiki-redirect" if article else "zhwiki"
