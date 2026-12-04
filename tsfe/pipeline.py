@@ -81,8 +81,22 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
     per = max(1, config.CRAWL_MAX_RECIPES_PER_DISH // n_src)
 
     todo = [(d, False) for d in dishes if not (raw_dir / f"{d['id']}.json").exists()]
+    # 已爬過、但沒有任何標題對得上的食譜（例：豬油拌飯先前只抓到麻油料理）→ 優先重新搜尋，
+    # 搜不到的隔 CRAWL_RETRY_EMPTY_DAYS 天再試，不會每天重複。
+    stale = _t.time() - config.CRAWL_RETRY_EMPTY_DAYS * 86400
+    retry = []
+    for d in dishes:
+        p = raw_dir / f"{d['id']}.json"
+        if p.exists() and p.stat().st_mtime < stale:
+            names = split(d["aliases"])
+            if not any(analysis.title_relevant(r["title"], d["name"], names) for r in json.loads(p.read_text(encoding="utf-8"))):
+                retry.append(d)
+    if retry:
+        print(f"沒有相關食譜、重新搜尋：{len(retry)} 道（" + "、".join(d["name"] for d in retry[:10]) + ("…" if len(retry) > 10 else "") + "）")
+    todo += [(d, True) for d in retry]
     if refresh:
-        done = [d for d in dishes if (raw_dir / f"{d['id']}.json").exists()]
+        retried = {d["id"] for d in retry}
+        done = [d for d in dishes if (raw_dir / f"{d['id']}.json").exists() and d["id"] not in retried]
         done.sort(key=lambda d: (raw_dir / f"{d['id']}.json").stat().st_mtime)
         todo += [(d, True) for d in done[:refresh]]
     new = 0

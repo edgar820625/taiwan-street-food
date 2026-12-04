@@ -64,3 +64,16 @@ def test_title_relevant():
     assert t("浮水虱目魚羹", "浮水魚羹")            # 中間多了字
     assert t("超簡單的蕃茄肉醬義大利麵", "番茄肉醬義大利麵")  # 異體字
     assert t("古早味肉燥飯", "滷肉飯", ["肉燥飯"])    # 別名
+
+
+def test_crawl_source_skips_unrelated(monkeypatch):
+    from tsfe import crawl
+    titles = {f"u{i}": t for i, t in enumerate(["麻油豬湯飯", "麻油松板豬炒飯", "古早味豬油拌飯", "豬油拌飯", "滷肉飯"])}
+    monkeypatch.setattr(crawl, "search_links", lambda f, src, q, limit, fresh=False: list(titles)[:limit])
+    monkeypatch.setattr(crawl, "parse_jsonld", lambda html, key, u: crawl.RawRecipe(key, u, title=titles[u], ingredients=["白飯 1碗"]))
+
+    class F:
+        def get(self, u, fresh=False):
+            return "<html>"
+    got = crawl.crawl_source(F(), crawl.SOURCES[1], "豬油拌飯", [], 2)
+    assert [r.title for r in got] == ["古早味豬油拌飯", "豬油拌飯"]

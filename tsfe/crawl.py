@@ -170,16 +170,21 @@ def search_links(f: Fetcher, src: Source, query: str, limit: int, fresh: bool = 
 
 
 def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int, fresh: bool = False) -> list[RawRecipe]:
+    """用料理名（和前兩個別名）搜尋，逐一打開搜尋結果，只留標題對得上料理的食譜。
+    搜尋結果前面常混著只沾到一兩個字的食譜（搜「豬油拌飯」先出現「麻油豬湯飯」），
+    所以會往後多看幾份，最多打開 per_source × CRAWL_FETCH_FACTOR 份。"""
+    from .analysis import title_relevant
     links: list[str] = []
-    for q in [name] + aliases[:1]:
-        links += [u for u in search_links(f, src, q, per_source, fresh) if u not in links]
-        if len(links) >= per_source:
+    for q in [name] + aliases[:2]:
+        links += [u for u in search_links(f, src, q, per_source * 5, fresh) if u not in links]
+    got, opened = [], 0
+    for u in links:
+        if len(got) >= per_source or opened >= per_source * config.CRAWL_FETCH_FACTOR:
             break
-    got = []
-    for u in links[:per_source]:
+        opened += 1
         html = f.get(u)
         r = parse_jsonld(html, src.key, u) if html else None
-        if r and r.ingredients:
+        if r and r.ingredients and title_relevant(r.title, name, aliases):
             got.append(r)
     return got
 

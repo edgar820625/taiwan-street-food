@@ -27,6 +27,8 @@ BROWSER_MODEL = "clip"   # 網站在瀏覽器裡用 Xenova/clip-vit-base-patch32
 # ---------------- 爬蟲 ----------------
 CRAWL_DELAY_SEC = 2.0             # 每個網站兩次請求的最短間隔
 CRAWL_MAX_RECIPES_PER_DISH = 6      # 每次搜尋最多取幾份，平均分給啟用的網站
+CRAWL_FETCH_FACTOR = 3             # 每次搜尋最多打開「要取份數 × 3」份搜尋結果，找標題對得上料理的
+CRAWL_RETRY_EMPTY_DAYS = 7         # 沒有任何相關食譜的料理，隔幾天再重新搜尋一次
 CRAWL_KEEP_PER_DISH = 10            # 每道料理最多保留幾份食譜（每日更新時新的優先）
 DAILY_REFRESH = 40                  # 每日排程重新搜尋幾道「最久沒更新」的料理（約 12 天輪完一次）
 USER_AGENT = "TSFE-course-project/1.0 (+https://github.com/edgar820625/taiwan-street-food)"

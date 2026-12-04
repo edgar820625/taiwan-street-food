@@ -137,9 +137,25 @@ def load_existing():
     return rows, names
 
 
+def _one_insert(short: str, long: str) -> bool:
+    """long 是不是 short 中間多插一個字（如「虱目魚肚粥」對「虱目魚粥」）。"""
+    if len(long) != len(short) + 1:
+        return False
+    i = 0
+    while i < len(short) and short[i] == long[i]:
+        i += 1
+    return short[i:] == long[i + 1:]
+
+
 def is_variant(name: str, existing: set[str]) -> bool:
+    """已有的料理（含別名）：完全相同、包含已有名稱，或只多一個字的近似名稱，都算同一道。"""
     n = norm(name)
-    return n in existing or any(len(e) >= 2 and e in n for e in existing)
+    return n in existing or any(len(e) >= 2 and e in n for e in existing) or any(len(e) >= 3 and _one_insert(e, n) for e in existing)
+
+
+def clean_alias(a: str) -> str:
+    """維基的重新導向名稱：轉正體、去掉「(食品)」這類括號說明、統一異體字。"""
+    return norm(to_tw(re.sub(r"\s*[（(].*?[)）]\s*", "", a)))
 
 
 def logged() -> set[str]:
@@ -153,6 +169,8 @@ METHOD_CATEGORY = [("炸", "炸物類"), ("酥", "炸物類"), ("炒", "台菜�
 
 
 def guess_category(name: str, core: list[str], rows: list[dict]) -> tuple[str, str]:
+    if "糖" in norm(name) and "糖醋" not in norm(name):   # 椪糖、糖不甩、龍鬚糖…（糖醋排骨不算）
+        return "甜品冰品類", "名稱有「糖」"
     for w, cat in METHOD_CATEGORY:
         if norm(name).startswith(w):
             return cat, f"名稱開頭「{w}」"
@@ -182,7 +200,7 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
     f = Fetcher()
     proposals, checked = [], 0
     for title, cat in cands.items():
-        name = to_tw(re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip())
+        name = norm(to_tw(re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip()))   # 轉正體並統一異體字（蝨→虱）
         n = norm(name)
         if (len(n) < 2 or len(n) > 8 or not re.fullmatch(r"[一-鿿A-Za-z0-9]+", n) or REJECT.search(n)
                 or n in done or is_variant(n, existing) or lx.canon(n) == n):
@@ -200,13 +218,20 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
         for r in recs:
             for ing in {p.name for p in (parse_line(x, lx) for x in r.ingredients) if p.name}:
                 cnt[ing] = cnt.get(ing, 0) + 1
-        core = [k for k, v in sorted(cnt.items(), key=lambda kv: -kv[1]) if v / len(recs) >= config.CORE_RATIO and k not in config.PANTRY][:5]
+        ranked = [k for k, v in sorted(cnt.items(), key=lambda kv: -kv[1]) if v / len(recs) >= config.CORE_RATIO]
+        core = [k for k in ranked if k not in config.PANTRY][:5]
+        if len(core) < 2:   # 像椪糖這種主角就是糖的料理，常備調料也要列進主要食材
+            core += [k for k in ranked if k in config.PANTRY and k != "水"][: 2 - len(core)]
         if not core:
             continue
         det = wiki_details(s, title)
         region = next((r for r in REGIONS if r in norm(det.get("extract", ""))), "全台")
         category, why = guess_category(name, core, rows)
-        aliases = [a for a in det.get("aliases", []) if not is_variant(a, existing) and norm(a) != n][:3]
+        aliases = []
+        for a in map(clean_alias, det.get("aliases", [])):
+            if a and a != n and a not in aliases and not is_variant(a, existing) and re.fullmatch(r"[一-鿿A-Za-z0-9]+", a):
+                aliases.append(a)
+        aliases = aliases[:3]
         proposals.append({"name": name, "category": category, "category_why": why, "ingredients": "、".join(core),
                           "aliases": "、".join(aliases), "region": region, "scope": "台灣小吃", "wiki": det.get("url"),
                           "source_category": cat, "recipes": len(links), "sample": [r.url for r in recs[:3]]})
