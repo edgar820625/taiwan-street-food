@@ -34,12 +34,12 @@
   if (!gallery.length) gallery = photos.map((u) => ({ url: u }));
   if (!gallery.length && d.photo) {
     const w = (D.wiki || {})[id];
-    gallery = [w && w.url === d.photo ? { url: w.url, recipe: w.file_page || w.page, title: w.file, author: w.author, source: '維基共享資源', license: w.license, note: w.note } : { url: d.photo }];
+    gallery = [w && w.url === d.photo ? { url: w.url, recipe: w.file_page || w.page, title: w.file, author: w.author, source: w.source || '維基共享資源', license: w.license, note: w.note } : { url: d.photo }];
   }
   const capOf = (g) => {
     if (!g || !g.url) return '';
     const who = [g.title, g.author, g.source, g.license, g.note].filter(Boolean).map(esc).join(' · ');
-    return `照片：${who || '來源未標示'}${g.recipe ? ` · <a href="${esc(g.recipe)}" target="_blank" rel="noopener">${g.source === '維基共享資源' ? '檔案頁' : '原始食譜'} →</a>` : ''}`;
+    return `照片：${who || '來源未標示'}${g.recipe ? ` · <a href="${esc(g.recipe)}" target="_blank" rel="noopener">${(g.source || '').startsWith('維基') || (g.source || '').startsWith('Openverse') ? '圖片來源頁' : '原始食譜'} →</a>` : ''}`;
   };
   const nut = (remote && remote.nutrition) || d.nutrition;
   const conf = nut ? (nut.confidence === '可信' ? 'ok' : 'ref') : 'none';

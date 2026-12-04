@@ -77,3 +77,23 @@ def test_crawl_source_skips_unrelated(monkeypatch):
             return "<html>"
     got = crawl.crawl_source(F(), crawl.SOURCES[1], "豬油拌飯", [], 2)
     assert [r.title for r in got] == ["古早味豬油拌飯", "豬油拌飯"]
+
+
+def test_openverse_requires_name_in_title(monkeypatch):
+    from tsfe import wiki_images as w
+
+    class R:
+        status_code = 200
+        def __init__(self, res): self.res = res
+        def raise_for_status(self): pass
+        def json(self): return {"results": self.res}
+
+    class S:
+        def get(self, url, params=None, timeout=None):
+            return R([{"title": "Bubble tea shop", "url": "x", "width": 800, "height": 600},
+                      {"title": "椰果奶茶 coconut jelly milk tea", "url": "https://live.staticflickr.com/a.jpg", "width": 800, "height": 600,
+                       "creator": "someone", "license": "by-sa", "license_version": "2.0", "source": "flickr",
+                       "foreign_landing_url": "https://www.flickr.com/photos/x/1"}])
+    monkeypatch.setattr(w.time, "sleep", lambda s: None)
+    hit = w.openverse_search(S(), ["椰果奶茶"])
+    assert hit["url"].endswith("a.jpg") and hit["license"] == "CC BY-SA 2.0" and hit["source"] == "Openverse／flickr"

@@ -8,6 +8,8 @@
    導向食材或泛稱條目（例：「飛魚湯」→「飛魚」）不採用。
 只收 jpg/png，排除地圖、標誌、圖示。網站優先顯示食譜照片，維基圖片只用在沒有食譜照片的料理。
 輸出 docs/data/wiki_photos.json：{料理編號: {url, page, file, author, license}}
+3. 前兩項都找不到、而且也沒有食譜照片的料理：Openverse（api.openverse.org，彙整 Flickr、維基共享資源等
+   Creative Commons／公眾領域圖片），標題要包含料理名稱或別名才採用，記錄作者、授權與來源頁。
 已經找過的料理會跳過，重跑只補缺的。
 
   python -m tsfe wiki-images            # 找圖片網址
@@ -122,6 +124,35 @@ def commons_search(s, query: str, must: list[str]) -> str | None:
     return None
 
 
+API_OPENVERSE = "https://api.openverse.org/v1/images/"
+
+
+def openverse_search(s, names: list[str]) -> dict | None:
+    """Openverse 搜尋：標題要包含料理名稱或別名（寧可沒有圖，也不要放錯圖）。"""
+    keys = [_n(m) for m in names if len(_n(m)) >= 2]
+    for q in names[:2]:
+        try:
+            r = s.get(API_OPENVERSE, params={"q": q, "page_size": 20, "mature": "false"}, timeout=30)
+            if r.status_code == 429:
+                print("[openverse] 達到次數上限，這次先停")
+                return {"_stop": True}
+            r.raise_for_status()
+            time.sleep(1.0)
+        except Exception as e:
+            print("[openverse]", e)
+            continue
+        for x in r.json().get("results", []):
+            title = x.get("title") or ""
+            if (any(k in _n(title) for k in keys) and not BAD.search(title)
+                    and min(x.get("width") or 999, x.get("height") or 999) >= 300):
+                lic = (x.get("license") or "").upper()
+                lic = "CC0" if lic == "CC0" else "公眾領域" if lic in ("PDM", "PD") else f"CC {lic} {x.get('license_version') or ''}".strip()
+                return {"url": x.get("url"), "file": title, "file_page": x.get("foreign_landing_url"),
+                        "page": x.get("foreign_landing_url"), "author": (x.get("creator") or "未標示")[:120],
+                        "license": lic, "source": f"Openverse／{x.get('source') or x.get('provider') or ''}".rstrip("／")}
+    return None
+
+
 def file_info(s, filename: str) -> dict | None:
     data = _get(s, API_COMMONS, action="query", titles="File:" + filename, prop="imageinfo",
                 iiprop="url|extmetadata", iiurlwidth=800)
@@ -141,6 +172,12 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
     with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
         dishes = list(csv.DictReader(f))[: limit or None]
     tried = 0
+    # 已經有食譜照片的料理，不用再到 Openverse 找
+    has_photo: set[str] = set()
+    gal = config.ROOT / "docs" / "data" / "gallery.json"
+    if gal.exists():
+        has_photo = {k for k, v in json.loads(gal.read_text(encoding="utf-8")).items() if any(not (g.get("source") or "").startswith(("維基", "Openverse")) for g in v)}
+    ov_stop = False
     from .lexicon import load
     lx = load()
     all_names: dict[str, str] = {}
@@ -164,11 +201,18 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
                 fname, page, article = hit
                 how = "zhwiki-redirect" if article else "zhwiki"
         if not fname:
+            if d["id"] not in has_photo and not ov_stop:
+                hit = openverse_search(s, names)
+                if hit and hit.get("_stop"):
+                    ov_stop = True
+                elif hit:
+                    found[d["id"]] = {"name": d["name"], "via": "openverse", **hit}
+                    print(f"{d['id']} {d['name']} ← openverse: {hit['file']}（{hit['license']}）")
             continue
         info = file_info(s, fname)
         if not info or not info["url"]:
             continue
-        found[d["id"]] = {"name": d["name"], "file": fname, "page": page or info["file_page"], "via": how, **info}
+        found[d["id"]] = {"name": d["name"], "file": fname, "page": page or info["file_page"], "via": how, "source": "維基共享資源", **info}
         if article:
             found[d["id"]]["note"] = f"取自維基百科「{article}」條目（維基將「{d['name']}」導向此條目）"
         print(f"{d['id']} {d['name']} ← {how}: {fname}")

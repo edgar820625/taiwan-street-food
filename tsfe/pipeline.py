@@ -156,14 +156,15 @@ def images(con, per_recipe: int = 1, **_):
 
 
 def wiki_photos_db(con, **_):
-    """把 wiki_photos.json 找到的維基圖片下載下來，加入照片表（沒有對應食譜），讓 CLIP 也能比對。"""
+    """把 wiki_photos.json 找到的維基／Openverse 圖片下載下來，加入照片表（沒有對應食譜），讓 CLIP 也能比對。"""
     import requests
     path = config.ROOT / "docs" / "data" / "wiki_photos.json"
     if not path.exists():
         return {"photos": 0}
     n = 0
     for dish_id, w in json.loads(path.read_text(encoding="utf-8")).items():
-        dest = config.IMG_DIR / dish_id / "wiki.jpg"
+        # 檔名跟著圖片網址變，換圖時不會沿用舊的下載檔
+        dest = config.IMG_DIR / dish_id / ("wiki_" + hashlib.sha1(w["url"].encode()).hexdigest()[:10] + ".jpg")
         rel = str(dest.relative_to(config.ROOT))
         if not dest.exists():
             try:
