@@ -152,8 +152,26 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
         p[i] = new_p[j]
     np.save(out / "recipe_text.npy", t)
     np.save(out / "photo.npy", p)
+    # 料理名稱的文字向量（「○○的特寫照片」），挑主圖時用來找「主角就是這道菜」的照片
+    dishes = con.execute("SELECT id, name FROM dish ORDER BY id").fetchall()
+    name_file, name_vec_file = out / "dish_names.json", out / "dish_name.npy"
+    prev_n: dict[str, np.ndarray] = {}
+    if name_file.exists() and name_vec_file.exists():
+        old_names = json.loads(name_file.read_text(encoding="utf-8"))
+        old_vec = np.load(name_vec_file)
+        if len(old_names) == len(old_vec) and old_vec.shape[1] == dim:
+            prev_n = dict(zip(old_names, old_vec))
+    names = [r["name"] for r in dishes]
+    need_n = [n for n in dict.fromkeys(names) if n not in prev_n]
+    if need_n:
+        enc = enc or Encoder(key)
+        for n, v in zip(need_n, enc.text([f"{n}的特寫照片" for n in need_n])):
+            prev_n[n] = v
+    np.save(name_vec_file, np.stack([prev_n[n] for n in names]) if names else np.zeros((0, dim), np.float32))
+    name_file.write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
     (out / "ids.json").write_text(json.dumps({
         "recipe_id": [r["id"] for r in recipes], "recipe_dish": [r["dish_id"] for r in recipes], "recipe_key": rkeys,
         "photo_id": [x["id"] for x in photos], "photo_dish": [x["dish_id"] for x in photos], "photo_key": pkeys,
+        "dish_id": [r["id"] for r in dishes],
     }, ensure_ascii=False), encoding="utf-8")
     return {"model": key, "recipes": len(rkeys), "photos": len(pkeys), "new_recipes": len(need_t), "new_photos": len(need_p), "dim": int(dim)}

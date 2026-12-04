@@ -11,12 +11,19 @@
 from __future__ import annotations
 
 import json
+import re
 
 import numpy as np
 
 from . import config, db
 from .search import Engine
 
+
+
+def multi_dish_title(title: str) -> bool:
+    """食譜標題或檔名列了兩樣以上的菜（「滷蛋、鯖魚、四季豆玉米筍、時蔬便當」「Food 雞湯, 豆干, 滷蛋…」）。"""
+    t = re.sub(r"[\(（【\[].*?[\)）】\]]", "", title or "")
+    return len([x for x in re.split(r"[、，,＋+&／/]", t) if x.strip()]) >= 2
 
 def export() -> dict:
     out = config.ROOT / "docs" / "data"
@@ -72,6 +79,8 @@ def export() -> dict:
         meta_p = {r["id"]: dict(r) for r in con.execute(
             "SELECT photo.id, photo.url, photo.recipe_id, recipe.url recipe_url, recipe.title, recipe.author, recipe.source "
             "FROM photo LEFT JOIN recipe ON recipe.id=photo.recipe_id")}
+        name_vec = np.load(emb / "dish_name.npy") if (emb / "dish_name.npy").exists() else np.zeros((0, vec.shape[1]))
+        name_row = {d: i for i, d in enumerate(ids.get("dish_id", []))} if len(name_vec) == len(ids.get("dish_id", [])) else {}
         by_dish: dict[str, list[int]] = {}
         for i, d in enumerate(ids["photo_dish"]):
             by_dish.setdefault(d, []).append(i)
@@ -86,7 +95,12 @@ def export() -> dict:
                 ok = sim >= min(config.PHOTO_OUTLIER_SIM, float(np.median(sim)) - config.PHOTO_OUTLIER_MARGIN)
             else:
                 sim, ok = np.ones(len(rows_i)), np.ones(len(rows_i), dtype=bool)
-            order = sorted(range(len(rows_i)), key=lambda k: -sim[k])
+            # 主圖：像這道菜（和其他照片相似）＋主角就是這道菜（和「○○的特寫照片」相似），
+            # 標題列了好幾道菜的照片（便當、整桌菜）扣分
+            tsim = m @ name_vec[name_row[d]] if d in name_row else np.zeros(len(rows_i))
+            titles = [(meta_p.get(ids["photo_id"][r], {}).get("title") or (wiki.get(d) or {}).get("file") or "") for r in rows_i]
+            rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles])
+            order = sorted(range(len(rows_i)), key=lambda k: -rank[k])
             for k in order:
                 if not ok[k]:
                     n_dropped += 1
