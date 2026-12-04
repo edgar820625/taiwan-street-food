@@ -17,7 +17,7 @@
 <main class="wrap"><div class="two" style="display:grid;grid-template-columns:420px 1fr;gap:40px;align-items:start">
   <section class="box" aria-label="我有的食材" style="display:flex;flex-direction:column;gap:18px">
     <label style="display:flex;flex-direction:column;gap:8px"><span class="k">手動輸入（以「、」分隔）</span>
-      <input type="text" id="have" value="蚵仔、雞蛋、番薯粉、小白菜、麵粉、青蔥"></label>
+      <input type="text" id="have" value="" placeholder="例：蚵仔、雞蛋、番薯粉、小白菜、麵粉、青蔥"></label>
     <div class="notice" id="mapnote" aria-live="polite"></div>
     <div id="groups" style="display:flex;flex-direction:column;gap:14px"></div>
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;padding-top:12px;border-top:1px solid var(--line)" class="muted">
@@ -48,11 +48,16 @@
     $('#have').value = ws.join('、'); run();
   });
   const item = (x, i, miss) => `<a class="card" href="dish.html?id=${x.id}" style="flex-direction:row;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px">
-      <div style="width:120px;flex:none">${T.ph(i, '料理照片')}</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+      <div style="width:120px;flex:none">${T.ph(i, '料理照片', '', x.photo || '')}</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
       <span class="glow yellow" style="font-size:13px;font-weight:900">No.${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(x.name)}</span>
       <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}</span>${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
   function run() {
     sync();
+    if (!$('#have').value.trim()) {
+      $('#mapnote').innerHTML = '輸入冰箱裡的食材，或從下方點選。';
+      $('#out').innerHTML = '<p class="empty">還沒有食材。輸入或點選後，會列出「可以直接做」和「還差一點」的料理。</p>';
+      return;
+    }
     const r = T.fridge($('#have').value, $('#pantry').checked);
     $('#mapnote').innerHTML = (r.mapped.length ? '已對應：' + esc(r.mapped.join('、')) : '輸入的食材都是標準名稱') +
       (r.unknown.length ? `<br><span class="pink">「${esc(r.unknown.join('」「'))}」無法辨識，請改寫或從下方勾選</span>` : '');
