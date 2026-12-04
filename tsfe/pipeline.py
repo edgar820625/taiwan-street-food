@@ -84,6 +84,9 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
     # 已爬過、但沒有任何標題對得上的食譜（例：豬油拌飯先前只抓到麻油料理）→ 優先重新搜尋，
     # 搜不到的隔 CRAWL_RETRY_EMPTY_DAYS 天再試，不會每天重複。
     stale = _t.time() - config.CRAWL_RETRY_EMPTY_DAYS * 86400
+    # 記錄每道料理上次用哪些名稱搜尋；名稱或別名改過（例：補上別名「翡翠炒帶子」）就馬上重搜
+    searched_path = raw_dir / "_searched_names.json"
+    searched = json.loads(searched_path.read_text(encoding="utf-8")) if searched_path.exists() else {}
     retry = []
     for d in dishes:
         p = raw_dir / f"{d['id']}.json"
@@ -95,7 +98,8 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
             continue
         # 檔案裡還留著舊的不相關食譜 → 從沒用新規則搜過，馬上重搜；
         # 已經是空的（新規則搜過但沒找到）→ 隔 CRAWL_RETRY_EMPTY_DAYS 天再試
-        if old or p.stat().st_mtime < stale:
+        key = "、".join([d["name"], *names])
+        if old or p.stat().st_mtime < stale or searched.get(d["id"]) != key:
             retry.append(d)
     if retry:
         print(f"沒有相關食譜、重新搜尋：{len(retry)} 道（" + "、".join(d["name"] for d in retry[:10]) + ("…" if len(retry) > 10 else "") + "）")
@@ -120,6 +124,8 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
         merged = [r for r in added + old if analysis.title_relevant(r["title"], d["name"], names)][: config.CRAWL_KEEP_PER_DISH]
         out.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         os.utime(out)   # 記錄這次更新時間，讓每日更新輪流處理不同料理
+        searched[d["id"]] = "、".join([d["name"], *split(d["aliases"])])
+        searched_path.write_text(json.dumps(searched, ensure_ascii=False, indent=0), encoding="utf-8")
         new += len(added)
         print(f"{d['id']} {d['name']}: {'更新' if fresh else '新爬'} +{len(added)} 份（共 {len(merged)} 份）")
     done = len(list(raw_dir.glob("D*.json")))
