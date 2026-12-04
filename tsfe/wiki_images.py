@@ -125,6 +125,20 @@ def commons_search(s, query: str, must: list[str]) -> str | None:
 
 
 API_OPENVERSE = "https://api.openverse.org/v1/images/"
+OV_BAD = re.compile(r"(水彩|速寫|素描|插畫|手繪|sketch|drawing|illustration|watercolou?r|像|似)", re.I)
+
+
+def ov_title_ok(title: str, keys: list[str]) -> bool:
+    """Openverse 標題檢查：要含料理名；不是畫作、不是「跟○○很像」；名稱後面沒有接別的主食字（蛤蜊湯「麵」）；
+    不是一長串 hashtag 或很長的貼文（通常是整桌菜或遊記）。"""
+    t = _n(title)
+    if OV_BAD.search(title) or len(title) > 60 or title.count("#") >= 3:
+        return False
+    for k in keys:
+        i = t.find(k)
+        if i >= 0 and t[i + len(k): i + len(k) + 1] not in ("麵", "飯", "粉", "粥", "冬", "米"):
+            return True
+    return False
 
 
 def openverse_search(s, names: list[str]) -> dict | None:
@@ -143,7 +157,7 @@ def openverse_search(s, names: list[str]) -> dict | None:
             continue
         for x in r.json().get("results", []):
             title = x.get("title") or ""
-            if (any(k in _n(title) for k in keys) and not BAD.search(title)
+            if (ov_title_ok(title, keys) and not BAD.search(title)
                     and min(x.get("width") or 999, x.get("height") or 999) >= 300):
                 lic = (x.get("license") or "").upper()
                 lic = "CC0" if lic == "CC0" else "公眾領域" if lic in ("PDM", "PD") else f"CC {lic} {x.get('license_version') or ''}".strip()
