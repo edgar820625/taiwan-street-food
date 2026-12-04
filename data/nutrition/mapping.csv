@@ -327,10 +327,10 @@ ingredient,source,ref,matched,how
 蠔油,tfda,P0800301,蠔油,auto
 味精,tfda,P0400101,味精,auto
 鴻喜菇,tfda,G1900101,鴻喜菇,auto
-味醂,,,,
+味醂,tfda,P0800101,味醂,auto
 滷包,,,,
-蘋果,,,,
+蘋果,tfda,D3200404,富士蘋果,auto
 鬆餅粉,,,,
-糖粉,,,,
+糖粉,tfda,P0201001,糖粉,auto
 泡打粉,,,,
-青江菜,,,,
+青江菜,tfda,E3201202,青江菜(土植)(3月取樣),auto
