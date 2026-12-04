@@ -87,10 +87,16 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
     retry = []
     for d in dishes:
         p = raw_dir / f"{d['id']}.json"
-        if p.exists() and p.stat().st_mtime < stale:
-            names = split(d["aliases"])
-            if not any(analysis.title_relevant(r["title"], d["name"], names) for r in json.loads(p.read_text(encoding="utf-8"))):
-                retry.append(d)
+        if not p.exists():
+            continue
+        old = json.loads(p.read_text(encoding="utf-8"))
+        names = split(d["aliases"])
+        if any(analysis.title_relevant(r["title"], d["name"], names) for r in old):
+            continue
+        # 檔案裡還留著舊的不相關食譜 → 從沒用新規則搜過，馬上重搜；
+        # 已經是空的（新規則搜過但沒找到）→ 隔 CRAWL_RETRY_EMPTY_DAYS 天再試
+        if old or p.stat().st_mtime < stale:
+            retry.append(d)
     if retry:
         print(f"沒有相關食譜、重新搜尋：{len(retry)} 道（" + "、".join(d["name"] for d in retry[:10]) + ("…" if len(retry) > 10 else "") + "）")
     todo += [(d, True) for d in retry]
