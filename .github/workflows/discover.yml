@@ -6,7 +6,7 @@ name: 找新料理
 # 若上一個提議 PR 還沒處理，這次就先不提新的。
 on:
   schedule:
-    - cron: "40 3 * * *"      # 台灣時間 11:40（比資料管線早 20 分鐘）
+    - cron: "0 6 * * *"      # 台灣時間 11:40（比資料管線早 20 分鐘）
   workflow_dispatch:
     inputs:
       max:
