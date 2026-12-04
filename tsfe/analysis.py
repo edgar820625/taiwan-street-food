@@ -170,6 +170,7 @@ LIGHT_HINT = ["清蒸", "清燉", "汆燙", "涼拌", "清湯", "白斬"]
 GARNISH_WORDS = re.compile(r"(油蔥酥|紅蔥酥|蒜酥|蔥酥|蛋酥|魚酥|花生酥|酥油|起酥油|麵包粉|脆瓜|脆梅)")
 CRISPY = {"脆", "酥"}
 CRISPY_METHODS = {"炸", "氣炸", "烤"}
+SOUPY = re.compile(r"(湯|羹|粥|鍋|爐|米粉|冬粉|麵線|飲|茶|汁|冰)")   # 湯品、粥、鍋物、飲料：不標「脆」「酥」
 
 
 def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str]) -> dict[str, list[str]]:
@@ -187,7 +188,7 @@ def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[
             in_name = any(w in nm for w in ws)
             # 名稱命中 3 分、主要食材每次 2 分、步驟每次 1 分；合計 ≥2 才標
             s = 3 * in_name + sum(2 * i_txt.count(w) + s_txt.count(w) for w in ws)
-            if tag in CRISPY and not in_name and main not in CRISPY_METHODS:
+            if tag in CRISPY and not in_name and (main not in CRISPY_METHODS or SOUPY.search(nm)):
                 s = 0
             if s >= 2 or in_name:
                 scored.append((s, tag))
