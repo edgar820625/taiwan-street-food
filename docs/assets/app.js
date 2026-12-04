@@ -408,7 +408,7 @@
   /* 維基圖片的出處（自由授權需標示作者與授權） */
   T.credit = (url) => {
     const w = Object.values(DATA.wiki || {}).find((x) => x.url === url);
-    return w ? `<p class="muted" style="font-size:12px;margin:4px 0 0">圖片：<a href="${esc(w.file_page || w.page)}" target="_blank" rel="noopener">${esc(w.file)}</a> · ${esc(w.author)} · ${esc(w.license)}（維基共享資源）</p>` : '';
+    return w ? `<p class="muted" style="font-size:12px;margin:4px 0 0">圖片：<a href="${esc(w.file_page || w.page)}" target="_blank" rel="noopener">${esc(w.file)}</a> · ${esc(w.author)} · ${esc(w.license)}（維基共享資源）${w.note ? ' · ' + esc(w.note) : ''}</p>` : '';
   };
 
   /* ---------------- 結果卡片 ---------------- */

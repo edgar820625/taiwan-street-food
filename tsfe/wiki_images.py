@@ -2,7 +2,10 @@
 
 順序（寧可沒有圖，也不要放錯圖）：
 1. 維基共享資源搜尋，檔名裡直接出現料理名稱或別名的照片
-2. 中文維基百科條目的主圖，且條目名稱就是料理名稱或別名（不接受被導向到其他條目）
+2. 中文維基百科條目的主圖，且條目名稱就是料理名稱或別名。
+   若維基把料理名稱導向另一個條目（例：「波霸奶茶」→「珍珠奶茶」），只有兩者是同類料理
+   （名稱結尾至少兩個字相同，如「…奶茶」）才採用，並註明圖片取自哪個條目；
+   導向食材或泛稱條目（例：「飛魚湯」→「飛魚」）不採用。
 只收 jpg/png，排除地圖、標誌、圖示。網站優先顯示食譜照片，維基圖片只用在沒有食譜照片的料理。
 輸出 docs/data/wiki_photos.json：{料理編號: {url, page, file, author, license}}
 已經找過的料理會跳過，重跑只補缺的。
@@ -54,8 +57,14 @@ def _strip(s: str | None) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
 
 
-def page_image(s, titles: list[str]) -> tuple[str, str] | None:
-    """回傳 (檔名, 條目網址)。"""
+def _same_kind(a: str, b: str) -> bool:
+    """名稱結尾至少兩個字相同（波霸奶茶／珍珠奶茶），才算同類料理。"""
+    a, b = _n(a), _n(b)
+    return len(a) >= 2 and len(b) >= 2 and a[-2:] == b[-2:]
+
+
+def page_image(s, titles: list[str]) -> tuple[str, str, str | None] | None:
+    """回傳 (檔名, 條目網址, 被導向的條目名稱或 None)。"""
     data = _get(s, API_ZH, action="query", titles="|".join(titles[:10]), redirects=1, prop="pageimages", piprop="name",
                 variant="zh-tw")
     pages = {p["title"]: p for p in data.get("query", {}).get("pages", []) if not p.get("missing")}
@@ -63,15 +72,21 @@ def page_image(s, titles: list[str]) -> tuple[str, str] | None:
     norm_map = {n["from"]: n["to"] for n in data.get("query", {}).get("normalized", [])}
     redir = {r["from"]: r["to"] for r in data.get("query", {}).get("redirects", [])}
     wanted = {_n(t) for t in titles}
+    order, redirected = [], []
     for t in titles:
-        t2 = norm_map.get(t, t)
-        t2 = redir.get(t2, t2)
-        if t2 in pages and t2 not in order and _n(t2) in wanted:   # 條目名稱必須就是料理名稱或別名
-            order.append(t2)
-    for t in order:
+        t1 = norm_map.get(t, t)
+        t2 = redir.get(t1, t1)
+        if t2 not in pages:
+            continue
+        if _n(t2) in wanted:                                   # 條目名稱就是料理名稱或別名
+            if t2 not in order:
+                order.append(t2)
+        elif t1 in redir and _same_kind(t, t2) and t2 not in redirected:   # 同義導向到同類料理
+            redirected.append(t2)
+    for t in order + redirected:
         img = pages[t].get("pageimage")
         if img and not BAD.search(img):
-            return img, "https://zh.wikipedia.org/wiki/" + t.replace(" ", "_")
+            return img, "https://zh.wikipedia.org/wiki/" + t.replace(" ", "_"), (t if t in redirected else None)
     return None
 
 
@@ -114,7 +129,7 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
             continue
         tried += 1
         names = [d["name"]] + [a for a in d["aliases"].split("、") if a]
-        fname, page, how = None, None, "commons"
+        fname, page, how, article = None, None, "commons", None
         for q in names[:3]:
             fname = commons_search(s, q, names)
             if fname:
@@ -122,14 +137,16 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
         if not fname:
             hit = page_image(s, names)
             if hit:
-                fname, page = hit
-                how = "zhwiki"
+                fname, page, article = hit
+                how = "zhwiki-redirect" if article else "zhwiki"
         if not fname:
             continue
         info = file_info(s, fname)
         if not info or not info["url"]:
             continue
         found[d["id"]] = {"name": d["name"], "file": fname, "page": page or info["file_page"], "via": how, **info}
+        if article:
+            found[d["id"]]["note"] = f"取自維基百科「{article}」條目（維基將「{d['name']}」導向此條目）"
         print(f"{d['id']} {d['name']} ← {how}: {fname}")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")

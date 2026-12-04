@@ -98,7 +98,7 @@ def export() -> dict:
                     "url": p.get("url"), "recipe": p.get("recipe_url") or wiki_item.get("page"),
                     "title": p.get("title") or wiki_item.get("file"), "author": p.get("author") or wiki_item.get("author"),
                     "source": p.get("source") or ("維基共享資源" if wiki_item else None),
-                    "license": wiki_item.get("license")})
+                    "license": wiki_item.get("license"), "note": wiki_item.get("note")})
         q = np.clip(np.round(vec[keep_rows] * 127), -127, 127).astype(np.int8)
         (out / "photo_vecs.bin").write_bytes(q.tobytes())
         items = []
