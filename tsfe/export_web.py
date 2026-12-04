@@ -49,7 +49,7 @@ def export() -> dict:
     wiki = json.loads(wiki_path.read_text(encoding="utf-8")) if wiki_path.exists() else {}
     dishes = [{
         "id": d.id, "name": d.name, "category": d.category, "scope": d.scope, "region": d.region,
-        "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "methods": d.methods,
+        "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "fridge_core": sorted(d.fridge_core), "sauces": sorted(d.sauces - config.PANTRY), "methods": d.methods,
         "main_method": d.main_method, "minutes": d.minutes, "servings": d.servings, "difficulty": d.difficulty,
         "tags": d.tags, "nutrition": d.nutrition, "photo": first_photo.get(d.id) or (wiki.get(d.id) or {}).get("url"), "n_recipes": len(recipes.get(d.id, [])),
     } for d in e.dishes]

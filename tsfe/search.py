@@ -40,6 +40,16 @@ class Dish:
     difficulty: str | None = None
     tags: dict[str, list[str]] = field(default_factory=dict)
     nutrition: dict | None = None
+    seed: list[str] = field(default_factory=list)   # 料理清單裡人工整理的主要食材
+
+    sauces: set[str] = field(default_factory=set)    # 主要食材裡屬於醬料、調味料的（不必備，但會提示）
+
+    @property
+    def fridge_core(self) -> set[str]:
+        """冰箱推薦用的必備食材：以人工整理的主要食材為準（食譜統計可能漏掉主角或混進雜訊），
+        扣掉常備調味料與醬料（醬料另外提示「另備」）。"""
+        base = {i for i in (self.seed or self.ingredients) if i not in config.PANTRY}
+        return (base - self.sauces) or base
 
 
 @dataclass
@@ -80,6 +90,10 @@ FILLER = re.compile(r"我想找|我想要|我想|想要|想吃|有沒有|請問|
 
 def clean_residual(s: str) -> str:
     return FILLER.sub("", norm(s))
+
+
+# 冰箱推薦時「可以沒有」的醬料（甜辣醬、沙茶醬、豆瓣醬、醬油膏…）；糖、油、粉等主要材料仍算必備
+SAUCE_PARENTS = {"調味醬", "醬油", "醋"}
 
 
 def bigrams(s: str) -> set[str]:
@@ -131,7 +145,8 @@ class Engine:
                 out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]),
                                 ings, {i for i in ings if i not in config.PANTRY and self.lx.group.get(i) != "調味料"}, methods,
                                 analysis.main_method(methods),
-                                tags=analysis.auto_tags(r["name"], ings, "", methods)))
+                                tags=analysis.auto_tags(r["name"], ings, "", methods), seed=ings,
+                                sauces={i for i in ings if self.lx.parent.get(i) in SAUCE_PARENTS}))
         return out
 
     def _load_db(self, con) -> list[Dish]:
@@ -149,7 +164,8 @@ class Engine:
             n = con.execute("SELECT * FROM dish_nutrition WHERE dish_id=?", (r["id"],)).fetchone()
             out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]), ings, core,
                             methods, r["main_method"], r["minutes_median"], r["servings_median"], r["difficulty"], tags,
-                            dict(n) if n else None))
+                            dict(n) if n else None, split(r["seed_ingredients"]),
+                            {i for i in split(r["seed_ingredients"]) if self.lx.parent.get(i) in SAUCE_PARENTS}))
         return out
 
     def _load_vectors(self) -> dict | None:
@@ -355,15 +371,15 @@ class Engine:
             have |= config.PANTRY
         ready, almost = [], []
         for d in self.dishes:
-            core = d.core - (config.PANTRY if use_pantry else set())
+            core = d.fridge_core if use_pantry else set(d.seed or d.ingredients)
             if not core:
                 continue
             missing = sorted(core - have)
-            got = [i for i in d.ingredients if i in have and i not in config.PANTRY]
+            got = [i for i in (d.seed or d.ingredients) if i in have and i not in config.PANTRY]
             if not got:
                 continue
             item = {"id": d.id, "name": d.name, "category": d.category, "have": got, "missing": missing,
-                    "coverage": round(len(got) / len(d.ingredients), 3)}
+                    "extra": sorted((d.sauces - config.PANTRY) - have), "coverage": round(len(got) / len(core), 3)}
             if not missing:
                 ready.append(item)
             elif len(missing) <= max_missing and len(got) >= 1:

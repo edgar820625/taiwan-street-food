@@ -277,12 +277,15 @@
     if (usePantry) pantry.forEach((x) => have.add(x));
     const ready = [], almost = [];
     DATA.dishes.forEach((d) => {
-      const core = d.core.filter((x) => !(usePantry && pantry.has(x)));
+      // 必備食材以人工整理的主要食材為準（fridge_core），只扣掉常備調味料
+      const base = d.fridge_core || d.core;
+      const core = base.filter((x) => !(usePantry && pantry.has(x)));
       if (!core.length) return;
       const missing = core.filter((x) => !have.has(x));
-      const got = d.ingredients.filter((x) => have.has(x) && !pantry.has(x));
+      const got = core.filter((x) => have.has(x));
       if (!got.length) return;
-      const item = { ...d, have: got, missing, coverage: got.length / d.ingredients.length };
+      const extra = (d.sauces || []).filter((x) => !have.has(x));
+      const item = { ...d, have: got, missing, extra, coverage: got.length / core.length };
       if (!missing.length) ready.push(item); else if (missing.length <= maxMissing) almost.push(item);
     });
     ready.sort((a, b) => b.have.length - a.have.length || b.coverage - a.coverage);

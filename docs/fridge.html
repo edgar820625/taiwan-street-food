@@ -50,7 +50,7 @@
   const item = (x, i, miss) => `<a class="card" href="dish.html?id=${x.id}" style="flex-direction:row;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px">
       <div style="width:120px;flex:none">${T.ph(i, '料理照片', '', x.photo || '')}</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
       <span class="glow yellow" style="font-size:13px;font-weight:900">No.${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(x.name)}</span>
-      <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}</span>${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
+      <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}</span>${x.extra && x.extra.length ? `<span class="muted" style="font-size:13px">另備醬料：${esc(x.extra.join('、'))}</span>` : ''}${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
   function run() {
     sync();
     if (!$('#have').value.trim()) {
