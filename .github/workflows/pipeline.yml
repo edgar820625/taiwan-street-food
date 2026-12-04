@@ -6,8 +6,8 @@ name: 資料管線
 # 約 12 天輪完全部料理。週日那次另外重建 jina-clip-v2 向量。
 on:
   schedule:
-    - cron: "0 4 * * 1-6"     # 週一～週六 12:00（台灣時間；GitHub 排程用 UTC，04:00 UTC = 台灣 12:00）
-    - cron: "0 4 * * 0"       # 週日 12:00（台灣時間），含 jina 向量
+    - cron: "0 6 * * 1-6"     # 週一～週六 12:00（台灣時間；GitHub 排程用 UTC，04:00 UTC = 台灣 12:00）
+    - cron: "0 6 * * 0"       # 週日 12:00（台灣時間），含 jina 向量
   workflow_dispatch:
     inputs:
       limit:
@@ -38,7 +38,7 @@ jobs:
     env:
       TSFE_CRAWL_MINUTES: ${{ inputs.crawl_minutes || '150' }}
       REFRESH: ${{ github.event_name == 'schedule' && '40' || inputs.refresh || '0' }}
-      WITH_JINA: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 0') || inputs.jina == true }}
+      WITH_JINA: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 6 * * 0') || inputs.jina == true }}
       HF_HOME: ${{ github.workspace }}/.hf
       PYTHONUNBUFFERED: "1"
     steps:
