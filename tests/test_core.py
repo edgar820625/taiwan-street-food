@@ -97,3 +97,10 @@ def test_openverse_requires_name_in_title(monkeypatch):
     monkeypatch.setattr(w.time, "sleep", lambda s: None)
     hit = w.openverse_search(S(), ["椰果奶茶"])
     assert hit["url"].endswith("a.jpg") and hit["license"] == "CC BY-SA 2.0" and hit["source"] == "Openverse／flickr"
+
+
+def test_snack_with_explicit_category_keeps_category():
+    from tsfe.nlqa import parse
+    kinds = [(c.kind, c.value) for c in parse("酥脆的炸物點心").conds]
+    assert ("category", "炸物類") in kinds and not any(k == "category_any" for k, _ in kinds)
+    assert any(k == "category_any" for k, _ in [(c.kind, c.value) for c in parse("甜甜的點心").conds])

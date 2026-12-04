@@ -204,7 +204,11 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     biscuit = re.search(r"餅乾|餅干", t)
     wants_sweet = any(c.kind == "flavor" and c.value == "甜" for c in p.conds) or any(w in t for w in sweet_snack) or biscuit
     savory = re.search(r"飯|麵|粥|羹|肉|鍋|菜|海鮮|雞|豬|牛|魚|蝦", re.sub(r"菜脯|甜不辣", "", t))
-    if wants_sweet and not savory and not any(c.kind in ("include", "dish") for c in p.conds):
+    # 已經明講了別的分類（「炸物點心」的炸物）：「點心」只是泛稱，不改成甜點，也不另外算成糕餅類
+    other_cat = any(c.kind == "category" and c.value not in ("糕餅類", "甜品冰品類") for c in p.conds)
+    if other_cat and "點心" in t and "糕餅" not in t:
+        p.conds = [c for c in p.conds if not (c.kind == "category" and c.value == "糕餅類" and not c.hard)]
+    if wants_sweet and not savory and not other_cat and not any(c.kind in ("include", "dish") for c in p.conds):
         pref = ["糕餅類"] if biscuit else ["甜品冰品類"] if "湯" in t else ["糕餅類", "甜品冰品類"]
         p.conds = [c for c in p.conds if not (c.kind == "category" and not c.hard)]
         text = "偏甜點、糕餅" if len(pref) > 1 else ("偏糕餅、餅乾" if pref[0] == "糕餅類" else "偏甜湯、甜品")

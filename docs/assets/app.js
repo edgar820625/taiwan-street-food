@@ -188,7 +188,10 @@
     const SWEET_SNACK = ['甜點', '點心', '零食', '下午茶', '甜食', '糕點', '小點'];
     const wantsSweet = conds.some((c) => c.kind === 'flavor' && c.value === '甜') || SWEET_SNACK.some((w) => t.includes(w)) || /餅乾|餅干/.test(t);
     const savory = /飯|麵|粥|羹|肉|鍋|菜|海鮮|雞|豬|牛|魚|蝦/.test(t.replace(/菜脯|甜不辣/g, ''));
-    if (wantsSweet && !savory && !conds.some((c) => ['include', 'dish'].includes(c.kind))) {
+    // 已經明講了別的分類（「炸物點心」的炸物）：「點心」只是泛稱，不改成甜點，也不另外算成糕餅類
+    const otherCat = conds.some((c) => c.kind === 'category' && !['糕餅類', '甜品冰品類'].includes(c.value));
+    if (otherCat && t.includes('點心') && !t.includes('糕餅')) for (let k = conds.length - 1; k >= 0; k--) if (conds[k].kind === 'category' && conds[k].value === '糕餅類' && !conds[k].hard) conds.splice(k, 1);
+    if (wantsSweet && !savory && !otherCat && !conds.some((c) => ['include', 'dish'].includes(c.kind))) {
       const pref = /餅乾|餅干/.test(t) ? ['糕餅類'] : t.includes('湯') ? ['甜品冰品類'] : ['糕餅類', '甜品冰品類'];
       for (let k = conds.length - 1; k >= 0; k--) if (conds[k].kind === 'category' && !conds[k].hard) conds.splice(k, 1);
       conds.push({ kind: 'category_any', value: pref, hard: false, text: pref.length > 1 ? '偏甜點、糕餅' : (pref[0] === '糕餅類' ? '偏糕餅、餅乾' : '偏甜湯、甜品') });

@@ -6,12 +6,12 @@
 <title>料理｜台灣小吃誌</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261204b">
+<link rel="stylesheet" href="assets/style.css?v=20261204c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
 <main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
-<script src="assets/app.js?v=20261204b"></script>
+<script src="assets/app.js?v=20261204c"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -63,7 +63,8 @@
   }
 
   // 為什麼推薦：從搜尋頁帶過來的查詢（若有）
-  const q = sessionStorage.getItem('tsfe_last_q') || '';
+  // 只有從搜尋結果點進來（網址帶 q）才說明；從其他地方進來（相似料理、直接開網址）不沿用舊查詢
+  const q = new URLSearchParams(location.search).get('q') || '';
   let whyHTML = '<p class="muted">從搜尋結果點進來時，這裡會說明這道料理為什麼被推薦。</p>';
   if (q) {
     const r = T.search(q, [], 480).results.find((x) => x.id === id);
