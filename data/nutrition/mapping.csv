@@ -2,7 +2,7 @@ ingredient,source,ref,matched,how
 麵粉,tfda,A0320301,中筋麵粉,auto
 雞蛋,tfda,K0100101,雞蛋(白殼),auto
 豬肉,usda,168230,"pork, fresh, loin, whole, separable lean only, raw",auto:pork fresh loin raw
-糖,usda,169655,"sugars, granulated",auto:sugars granulated
+糖,tfda,N0300101,果糖,auto
 醬油,tfda,P0700101,醬油,auto
 地瓜粉,tfda,B0420101,甘藷粉,auto
 薑,tfda,E1900101,嫩薑,auto
