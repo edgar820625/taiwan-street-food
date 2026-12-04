@@ -57,8 +57,8 @@
   } else {
     const q = encodeURIComponent(d.name);
     recipeHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
-      <div><h2 class="h">主要食材</h2><table class="ing"><tbody>${d.ingredients.map((i) => `<tr><td>${esc(i)}</td><td class="muted" style="font-size:13px">${d.core.includes(i) ? '核心食材' : '常見食材'}</td><td style="text-align:right" class="muted">[ ] g</td></tr>`).join('')}</tbody></table></div>
-      <div><h2 class="h">步驟</h2><p class="notice">食譜步驟、份量與照片由資料管線爬取後經 API 提供（右上角「設定」）。網站本身只附料理清單，不轉載他人食譜全文。</p>
+      <div><h2 class="h">主要食材</h2><table class="ing"><tbody>${d.ingredients.map((i) => `<tr><td>${esc(i)}</td><td class="muted" style="font-size:13px">${d.core.includes(i) ? '核心食材' : '常見食材'}</td></tr>`).join('')}</tbody></table></div>
+      <div><h2 class="h">步驟</h2><p class="notice">還沒找到標題對得上「${esc(d.name)}」的食譜，所以暫時沒有步驟、份量與營養。資料管線每次更新都會再搜尋，找到後這裡會自動出現做法摘要。</p>
       <p style="margin-top:16px">先到原網站看做法：<a href="https://icook.tw/search/${q}/" target="_blank" rel="noopener">愛料理搜尋「${esc(d.name)}」</a>・<a href="https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/${q}" target="_blank" rel="noopener">Cookpad 搜尋</a></p></div></div>`;
   }
 
