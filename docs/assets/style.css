@@ -1,4 +1,4 @@
-/* 台灣小吃誌：方案 G（夜市霓虹 × 雜誌版面） */
+/* 台灣小吃誌：方案 G（夜市霓虹 × 雜誌版面）為基礎樣式，檔尾的 html[data-theme="b"] 覆寫為方案 B（預設） */
 :root {
   --bg: #0E0F1A; --surf: #181A2B; --line: #2C2F48; --text: #F2F0FA; --muted: #A9A6C0;
   --pink: #FF4F8B; --cyan: #36E2D6; --yellow: #FFC94A;
@@ -157,3 +157,82 @@ footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 13p
 .thumb.on .ph { border-color: var(--cyan); box-shadow: 0 0 12px rgba(54,226,214,.45); }
 .thumb:hover .ph { border-color: var(--pink); }
 @media (max-width: 640px) { .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* 介面切換鈕（頁首右側） */
+.theme-sw { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+.theme-sw button { background: transparent; border: 0; padding: 6px 12px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.theme-sw button[aria-pressed="true"] { background: var(--cyan); color: var(--bg); font-weight: 700; }
+
+/* ================================================================
+ * 方案 B：食譜雜誌（Bon Appétit、Kurashiru）
+ * 白底、黑字、襯線標題、紅色重點；照片位用深色線稿底紋。
+ * <html data-theme="b"> 時套用；未設定時沿用上方的方案 G。
+ * ================================================================ */
+html[data-theme="b"] {
+  --bg: #FFFFFF; --surf: #F7F5F0; --line: #DADADA; --text: #111111; --muted: #5E5E5E;
+  --pink: #B8141F; --cyan: #111111; --yellow: #B8141F;
+  --radius: 0px; --serif: 'Noto Serif TC', 'Songti TC', 'PMingLiU', serif;
+  --pattern: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22300%22%20height%3D%22300%22%20opacity%3D%221%22%3E%3Cg%20transform%3D%22translate%2814%2018%29%20rotate%28-12%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M24%208c-2%204-10%208-10%2018a10%2010%200%200%200%2020%200c0-10-8-14-10-18z%22/%3E%3Cpath%20d%3D%22M24%2016v20M19%2022c1.5%206%201.5%2010%200%2014M29%2022c-1.5%206-1.5%2010%200%2014%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%28120%208%29%20rotate%2820%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M9%2035c9%202%2023-5%2027-19%22/%3E%3Cpath%20d%3D%22M9%2035c6-6%2014-12%2022-22%22/%3E%3Cpath%20d%3D%22M33%2014c1-3%203-5%206-5%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%28206%2040%29%20rotate%28-30%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M12%2042%2028%206M17%2042%2035%209M12%2042h6%22/%3E%3Cpath%20d%3D%22M22%2020l6-3%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%2864%2086%29%20rotate%2835%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cellipse%20cx%3D%2224%22%20cy%3D%2226%22%20rx%3D%2211%22%20ry%3D%2214%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%28170%20110%29%20rotate%28-8%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M34%2014c-10-4-22%204-20%2016%202%208%2010%2010%2016%206%22/%3E%3Cpath%20d%3D%22M14%2030l-6%206M14%2030l-7%201M34%2014l5-7M34%2014l8-2%22/%3E%3Cpath%20d%3D%22M20%2020l4%204M18%2026l5%202%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%2810%20150%29%20rotate%2815%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M8%2030c4-15%2028-15%2032%200z%22/%3E%3Cpath%20d%3D%22M14%2030%2024%2015%2034%2030M24%2015v15%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%2896%20170%29%20rotate%28-25%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M24%206l3%2013%2013-3-10%209%2010%209-13-3-3%2013-3-13-13%203%2010-9-10-9%2013%203z%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2225%22%20r%3D%222%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%28200%20190%29%20rotate%2840%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M10%2038C10%2018%2026%2010%2040%2010c0%2014-8%2030-30%2028z%22/%3E%3Cpath%20d%3D%22M10%2038%2031%2017%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%2840%20214%29%20rotate%280%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Cpath%20d%3D%22M8%2024a16%2012%200%200%201%2032%200z%22/%3E%3Cpath%20d%3D%22M20%2024v14h8V24%22/%3E%3C/g%3E%3Cg%20transform%3D%22translate%28140%20228%29%20rotate%28-18%2029.0%2029.0%29%20scale%281.2083333333333333%29%22%20fill%3D%22none%22%20stroke%3D%22%23E9E2D0%22%20stroke-width%3D%220.99%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2224%22%20r%3D%2213%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2224%22%20r%3D%229%22/%3E%3Cpath%20d%3D%22M24%2015v18M15%2024h18M18%2018l12%2012M30%2018%2018%2030%22/%3E%3C/g%3E%3C/svg%3E");
+}
+html[data-theme="b"] .glow { text-shadow: none; }
+html[data-theme="b"] :is(.brand b, .hero h1, h1, h2.h, .sec h2, .feature .t, .card .t, .answer) { font-family: var(--serif); }
+html[data-theme="b"] .ticker { background: #111; color: #fff; font-weight: 500; }
+html[data-theme="b"] .mast { border-bottom-color: #111; }
+html[data-theme="b"] .lanterns { display: none; }
+html[data-theme="b"] .brand b span { color: inherit; }
+html[data-theme="b"] .nav { gap: 22px; }
+html[data-theme="b"] .nav a { padding: 4px 0 3px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; color: #3A3A3A; }
+html[data-theme="b"] .nav a[aria-current="page"] { border-bottom-color: var(--pink); color: #111; }
+html[data-theme="b"] :is(.settings-btn, .theme-sw, .ghost, .chip, .tag, .box, .ph, dialog, input[type=text], input[type=url], .thumb) { border-radius: 0; }
+html[data-theme="b"] .settings-btn.on { border-color: #111; color: #111; }
+
+/* 主視覺：深色線稿底紋，白字 */
+html[data-theme="b"] .hero { background: linear-gradient(rgba(30,31,29,.78), rgba(30,31,29,.78)), #1E1F1D var(--pattern); background-size: auto, 300px; border-bottom: 0;
+  --text: #FFFFFF; --muted: #D9D4C7; --line: rgba(255,255,255,.35); --pink: #F4C9B0; --cyan: #E9E2D0; --yellow: #FFFFFF; color: #fff; }
+html[data-theme="b"] .hero-art { display: none; }
+html[data-theme="b"] .hero .searchbar { background: #fff; border: 0; border-radius: 0; box-shadow: none; --text: #111; --muted: #3A3A3A; --line: #DADADA; }
+html[data-theme="b"] .searchbar textarea { color: #111; }
+html[data-theme="b"] .searchbar textarea::placeholder { color: #767676; }
+html[data-theme="b"] .searchbar .photo.has { color: #B8141F; }
+html[data-theme="b"] .btn { background: #B8141F; color: #fff; border-radius: 0; box-shadow: none; font-weight: 700; }
+html[data-theme="b"] .cond { border-radius: 0; border: 1px solid #fff; }
+html[data-theme="b"] .cond.soft { border: 1px dashed #9C9C9C; }
+html[data-theme="b"] .examples button { border-radius: 0; }
+html[data-theme="b"] .hero .chip { color: #E9E2D0; border-color: rgba(255,255,255,.5); }
+html[data-theme="b"] .hero .chip[aria-pressed="true"] { background: #fff; color: #111; border-color: #fff; }
+html[data-theme="b"] .hero .ph { border: 1px dashed rgba(255,255,255,.6) !important; box-shadow: none !important; }
+
+/* 篩選、卡片 */
+html[data-theme="b"] .chip { border-width: 1px; color: #3A3A3A; }
+html[data-theme="b"] .chip:hover { color: #111; border-color: #111; }
+html[data-theme="b"] .chip[aria-pressed="true"] { background: #111; color: #fff; border-color: #111; box-shadow: none; }
+html[data-theme="b"] .answer { border-left-color: #B8141F; }
+html[data-theme="b"] .answer b { color: #B8141F; }
+html[data-theme="b"] .feature { border-color: #111; }
+html[data-theme="b"] .feature .t { font-size: 44px; }
+html[data-theme="b"] .ph { border: 0; background: #1E1F1D var(--pattern); background-size: 220px; }
+html[data-theme="b"] .ph svg.icon { display: none; }
+html[data-theme="b"] .ph span, html[data-theme="b"] .ph .no { color: #E9E2D0; text-shadow: none; }
+html[data-theme="b"] :is(.card, .feature):hover .ph { box-shadow: none; }
+html[data-theme="b"] :is(.card, .feature):hover .t { color: #111; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+html[data-theme="b"] .tag { border-color: #DADADA; color: #3A3A3A; }
+html[data-theme="b"] .why li { color: #3A3A3A; }
+html[data-theme="b"] .why li.w { color: #B8141F; }
+
+/* 區塊、詳細頁 */
+html[data-theme="b"] .box { background: #fff; box-shadow: none; }
+html[data-theme="b"] .box.cyan { border-color: #111; box-shadow: none; }
+html[data-theme="b"] .box.pink { border-color: #B8141F; box-shadow: none; }
+html[data-theme="b"] input[type=text], html[data-theme="b"] input[type=url] { background: #fff; border-width: 1px; }
+html[data-theme="b"] input[type=checkbox] { accent-color: #111 !important; }
+html[data-theme="b"] ol.steps .n { text-shadow: none; font-family: var(--serif); }
+html[data-theme="b"] .meta { border-color: #111; color: #111; }
+html[data-theme="b"] .bar .fill { background: #111; box-shadow: none; }
+html[data-theme="b"] .bar .fill.p { background: #B8141F; }
+html[data-theme="b"] .pill.ok { background: #111; color: #fff; }
+html[data-theme="b"] .pill.ref { background: #F4C9B0; color: #5A0A0F; }
+html[data-theme="b"] .thumb.on .ph { box-shadow: 0 0 0 3px #111; }
+html[data-theme="b"] .thumb:hover .ph { box-shadow: 0 0 0 3px #B8141F; }
+html[data-theme="b"] dialog { border: 1px solid #111; }
+html[data-theme="b"] .theme-sw { border-width: 1px; }
+html[data-theme="b"] .theme-sw button[aria-pressed="true"] { background: #111; color: #fff; }

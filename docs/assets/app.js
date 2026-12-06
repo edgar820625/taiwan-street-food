@@ -19,6 +19,11 @@
   T.api = () => { try { return (localStorage.getItem('tsfe_api') || '').replace(/\/$/, ''); } catch (e) { return ''; } };
   T.setApi = (u) => { try { u ? localStorage.setItem('tsfe_api', u) : localStorage.removeItem('tsfe_api'); } catch (e) {} };
 
+  /* ---------------- 介面風格（B 預設，G 為夜市霓虹） ---------------- */
+  T.theme = () => (document.documentElement.dataset.theme === 'g' ? 'g' : 'b');
+  T.setTheme = (t) => { t = t === 'g' ? 'g' : 'b'; document.documentElement.dataset.theme = t; try { localStorage.setItem('tsfe_theme', t); } catch (e) {} };
+  if (!document.documentElement.dataset.theme) document.documentElement.dataset.theme = (() => { try { return localStorage.getItem('tsfe_theme') === 'g' ? 'g' : 'b'; } catch (e) { return 'b'; } })();
+
   /* ---------------- 圖示（食材線稿，自繪） ---------------- */
   const D = {
     garlic: '<path d="M24 8c-2 4-10 8-10 18a10 10 0 0 0 20 0c0-10-8-14-10-18z"/><path d="M24 16v20M19 22c1.5 6 1.5 10 0 14M29 22c-1.5 6-1.5 10 0 14"/>',
@@ -53,6 +58,7 @@
         <a class="brand" href="index.html" aria-label="台灣小吃誌 首頁"><span class="lanterns"><i></i><i></i><i></i><i></i><i></i></span>
           <b><span class="glow pink">台灣</span><span class="glow cyan">小吃</span>誌</b></a>
         <div class="mast-r"><span class="k en">TAIWANESE STREET FOOD EXPLORER</span>
+          <div class="theme-sw" role="group" aria-label="介面風格"><button type="button" data-theme="b" title="方案 B 食譜雜誌">介面 B</button><button type="button" data-theme="g" title="方案 G 夜市霓虹">介面 G</button></div>
           <button type="button" class="settings-btn${T.api() ? ' on' : ''}" id="settings-open">${T.api() ? 'API 已連線' : '設定'}</button></div>
       </div></header>`;
     document.body.insertAdjacentHTML('afterbegin', head);
@@ -69,6 +75,10 @@
           <button type="button" class="ghost" id="api-clear">清除</button>
           <button class="btn" id="api-save" value="save">儲存</button>
         </div></form></dialog>`);
+    // 介面切換：B（食譜雜誌，預設）／G（夜市霓虹），記在這台瀏覽器
+    const paintTheme = () => document.querySelectorAll('.theme-sw button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === T.theme())));
+    $('.theme-sw').addEventListener('click', (e) => { const b = e.target.closest('button[data-theme]'); if (b) { T.setTheme(b.dataset.theme); paintTheme(); } });
+    paintTheme();
     const dlg = $('#settings');
     $('#settings-open').addEventListener('click', () => dlg.showModal());
     $('#api-test').addEventListener('click', async () => {
