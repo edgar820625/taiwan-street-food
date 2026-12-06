@@ -433,6 +433,16 @@
 
   /* ---------------- 結果卡片 ---------------- */
   T.tagList = (d, n = 4) => Object.values(d.tags || {}).flat().slice(0, n).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+  /* 「為什麼推薦」的來源：搜尋、冰箱、外觀相似、相似料理各頁點進料理時，把當時的理由存起來帶過去 */
+  T.dishLink = (id, from, info) => {
+    try { sessionStorage.setItem(`tsfe_w_${from}_${id}`, JSON.stringify(info)); } catch (e) {}
+    return `dish.html?id=${id}&from=${from}`;
+  };
+  T.whyFrom = (id) => {
+    const from = new URLSearchParams(location.search).get('from');
+    if (!from) return null;
+    try { return JSON.parse(sessionStorage.getItem(`tsfe_w_${from}_${id}`) || 'null'); } catch (e) { return null; }
+  };
   T.whyList = (r) => `<ul class="why">${(r.why || []).map((w) => `<li>✓ ${esc(w)}</li>`).join('')}${(r.warn || []).map((w) => `<li class="w">! ${esc(w)}</li>`).join('')}</ul>`;
   T.metaLine = (d) => [d.category, d.main_method, T.estMinutes(d) != null ? `約 ${Math.round(T.estMinutes(d))} 分鐘${d.minutes == null ? '（估）' : ''}` : null, d.difficulty].filter(Boolean).map(esc).join(' · ');
 })();

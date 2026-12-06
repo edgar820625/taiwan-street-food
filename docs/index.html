@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tsfe_theme')==='g'?'g':'b'}catch(e){document.documentElement.dataset.theme='b'}</script>
-<link rel="stylesheet" href="assets/style.css?v=20261207a">
+<link rel="stylesheet" href="assets/style.css?v=20261207b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -45,7 +45,7 @@
   <p class="empty">載入料理資料中…</p>
 </main>
 
-<script src="assets/app.js?v=20261207a"></script>
+<script src="assets/app.js?v=20261207b"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -108,20 +108,29 @@
   const removed = new Set();
   $('#conds').addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (b) { removed.add(b.dataset.t); run(); } });
 
+  // 點進料理時帶上這次的查詢、條件與理由，料理頁「為什麼推薦」照這個說明
+  let lastConds = [], lastPhoto = false;
+  const link = (r) => T.dishLink(r.id, 'search', {
+    title: lastQ ? `搜尋「${lastQ}」` : (lastPhoto ? '照片搜尋' : '條件搜尋'),
+    conds: lastConds, why: r.why || [], warn: r.warn || [], parts: r.parts || null,
+    match: lastPhoto && r.match ? r.match.url : null, rank: r.rank,
+  });
   function card(r, i) {
-    return `<a class="card" href="dish.html?id=${r.id}&q=${encodeURIComponent(lastQ)}">${T.ph(i, '料理照片', 'No.' + String(i + 1).padStart(2, '0'), r.photo || '')}
+    return `<a class="card" href="${link(r)}">${T.ph(i, '料理照片', 'No.' + String(i + 1).padStart(2, '0'), r.photo || '')}
       <span class="k">${T.metaLine(r)}</span><span class="t">${esc(r.name)}</span>
       <div class="tags">${T.tagList(r, 3)}</div>${T.whyList(r)}</a>`;
   }
   function render(res) {
     const conds = res.parsed.conds;
+    lastConds = conds.filter((c) => !removed.has(c.text)).map((c) => c.text);
+    res.results.forEach((r, i) => { r.rank = i + 1; });
     $('#conds').innerHTML = conds.length ? '<span class="k">系統解析出的條件</span>' + conds.filter((c) => !removed.has(c.text)).map((c) =>
       `<span class="cond${c.hard ? '' : ' soft'}">${esc(c.text)}<b>${c.hard ? '硬條件' : '軟條件'}</b><button type="button" data-t="${esc(c.text)}" aria-label="移除條件 ${esc(c.text)}">×</button></span>`).join('') : '';
     const rs = res.results;
     if (!rs.length) { $('#main').innerHTML = `<p class="answer">${res.answer}</p>`; return; }
     const f = rs[0];
     $('#main').innerHTML = `<p class="answer">${res.answer}</p>${res.relaxed.length ? `<p class="relaxed">結果太少，已放寬：${esc(res.relaxed.join('、'))}</p>` : ''}
-      <a class="feature" href="dish.html?id=${f.id}&q=${encodeURIComponent(lastQ)}">${T.ph(0, '料理照片', 'No.01', f.photo || '').replace('class="ph"', 'class="ph" style="aspect-ratio:16/10"')}
+      <a class="feature" href="${link(f)}">${T.ph(0, '料理照片', 'No.01', f.photo || '').replace('class="ph"', 'class="ph" style="aspect-ratio:16/10"')}
         <div style="display:flex;flex-direction:column;gap:14px"><span class="k pink">第 1 名 · ${T.metaLine(f)}</span>
         <span class="t glow">${esc(f.name)}</span><div class="tags">${T.tagList(f, 5)}</div>
         <span class="muted">為什麼推薦：</span>${T.whyList(f)}<span class="cyan" style="font-weight:700;letter-spacing:.1em">看料理 →</span></div></a>
@@ -133,7 +142,7 @@
     const text = $('#q').value.trim();
     if (!text && !photo && !extra().length) { $('#main').innerHTML = '<p class="empty">輸入一句話、食材，或從上方選條件開始。</p>'; $('#conds').innerHTML = ''; return; }
     $('#main').innerHTML = '<p class="empty">搜尋中…</p>';
-    lastQ = text;
+    lastQ = text; lastPhoto = !!photo;
     if (T.api()) {
       try {
         const r = await T.post('/api/search', { text, image: photo });

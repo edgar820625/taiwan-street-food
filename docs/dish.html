@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tsfe_theme')==='g'?'g':'b'}catch(e){document.documentElement.dataset.theme='b'}</script>
-<link rel="stylesheet" href="assets/style.css?v=20261207a">
+<link rel="stylesheet" href="assets/style.css?v=20261207b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
 <main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
-<script src="assets/app.js?v=20261207a"></script>
+<script src="assets/app.js?v=20261207b"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -63,20 +63,26 @@
       <p style="margin-top:16px">先到原網站看做法：<a href="https://icook.tw/search/${q}/" target="_blank" rel="noopener">愛料理搜尋「${esc(d.name)}」</a>・<a href="https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/${q}" target="_blank" rel="noopener">Cookpad 搜尋</a></p></div></div>`;
   }
 
-  // 為什麼推薦：從搜尋頁帶過來的查詢（若有）
-  // 只有從搜尋結果點進來（網址帶 q）才說明；從其他地方進來（相似料理、直接開網址）不沿用舊查詢
+  // 為什麼推薦：從搜尋、冰箱、外觀相似、相似料理點進來時，顯示當時的理由；直接開網址就不顯示這一區
+  let why = T.whyFrom(id);
   const q = new URLSearchParams(location.search).get('q') || '';
-  let whyHTML = '<p class="muted">從搜尋結果點進來時，這裡會說明這道料理為什麼被推薦。</p>';
-  if (q) {
+  if (!why && q) {   // 舊連結（只帶查詢文字）：重新計算一次
     const r = T.search(q, [], 480).results.find((x) => x.id === id);
-    if (r) {
-      const bars = [['文字', r.parts.text, ''], ['圖片', r.parts.image, ''], ['食材', r.parts.ingredient, ''], ['條件扣分', r.parts.penalty, 'p']].map(([n, v, c]) =>
-        `<div class="bar"><span>${n}</span><div class="track"><div class="fill ${c}" style="width:${Math.round(v * 100)}%"></div></div></div>`).join('');
-      whyHTML = `<p class="muted" style="margin-top:0">查詢：「${esc(q)}」</p><div class="two" style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:32px">
-        <div style="display:flex;flex-direction:column;gap:12px"><span class="k">分數組成（候選內正規化）</span>${bars}</div>
-        <div><span class="k">食材與條件對照</span>${T.whyList(r)}</div>
-        <div><span class="k">照片對照</span><div class="grid2" style="gap:10px;margin-top:10px">${T.ph(2, '你的照片')}${T.ph(3, '最相似照片')}</div><p class="muted" style="font-size:13px">只在用照片搜尋時顯示</p></div></div>`;
-    }
+    if (r) why = { title: `搜尋「${q}」`, conds: [], why: r.why, warn: r.warn, parts: r.parts };
+  }
+  let whyHTML = '';
+  if (why) {
+    const bars = why.parts ? [['文字', why.parts.text, ''], ['圖片', why.parts.image, ''], ['食材', why.parts.ingredient, ''], ['條件扣分', why.parts.penalty, 'p']].map(([n, v, c]) =>
+      `<div class="bar"><span>${n}</span><div class="track"><div class="fill ${c}" style="width:${Math.round((v || 0) * 100)}%"></div></div></div>`).join('') : '';
+    const none = !(why.why || []).length && (why.warn || []).length;
+    const cols = [
+      bars ? `<div style="display:flex;flex-direction:column;gap:12px"><span class="k">分數組成（和其他候選相比）</span>${bars}</div>` : '',
+      `<div><span class="k">符合與不符合的條件</span>${T.whyList(why)}${none ? '<p class="muted" style="font-size:13px">這道沒有符合任何條件，是因為符合的料理不夠多才排進來。</p>' : ''}</div>`,
+      why.match ? `<div><span class="k">最相似的照片</span><div style="margin-top:10px;max-width:220px">${T.ph(3, '最相似照片', '', why.match)}</div></div>` : '',
+    ].filter(Boolean);
+    whyHTML = `<section class="box pink" aria-label="為什麼推薦這道"><h2 class="h"><span class="glow pink">為什麼</span>推薦這道</h2>
+      <p class="muted" style="margin-top:0">${esc(why.title)}${why.rank ? `・第 ${why.rank} 名` : ''}${(why.conds || []).length ? `<br>條件：${esc(why.conds.join('、'))}` : ''}</p>
+      <div class="two" style="display:grid;grid-template-columns:repeat(${cols.length},1fr);gap:32px">${cols.join('')}</div></section>`;
   }
 
   const byPhoto = T.hasPhotos() ? await T.similarByPhoto(d, 4) : null;
@@ -101,9 +107,9 @@
         </section>
       </div></div>
     <section aria-label="食譜"><div class="k" style="margin-bottom:10px">食譜</div>${recipeHTML}</section>
-    <section class="box pink" aria-label="為什麼推薦這道"><h2 class="h"><span class="glow pink">為什麼</span>推薦這道</h2>${whyHTML}</section>
+    ${whyHTML}
     <section aria-label="相似料理" style="padding-bottom:40px"><h2 class="h">${byPhoto || T.api() ? '外觀相似的料理' : '食材相近的料理'}</h2>
-      <div class="grid4">${sims.map((x, i) => `<a class="card" href="dish.html?id=${x.id}">${T.ph(i + 1, '料理照片', '', (x.match && x.match.url) || x.photo || '')}<span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></a>`).join('')}</div></section>`;
+      <div class="grid4">${sims.map((x, i) => `<a class="card" href="${T.dishLink(x.id, 'similar', { title: `和「${d.name}」相似`, conds: [], why: [byPhoto ? '外觀相似' + (x.score != null ? '（相似度 ' + x.score.toFixed(3) + '）' : '') : '主要食材相近', ...((x.shared || []).length ? ['共有主要食材：' + x.shared.join('、')] : [])], warn: [], match: x.match ? x.match.url : null })}">${T.ph(i + 1, '料理照片', '', (x.match && x.match.url) || x.photo || '')}<span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></a>`).join('')}</div></section>`;
 
   if (!recipes.length && local.length) {
     const showL = (i) => {
