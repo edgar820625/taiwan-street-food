@@ -95,11 +95,11 @@
   }
  },
  "from_db": true,
- "photos": 2375,
- "photos_dropped": 86,
+ "photos": 2404,
+ "photos_dropped": 87,
  "dishes_with_recipes": 444,
- "recipes": 2167,
- "dishes_with_nutrition": 378,
+ "recipes": 2197,
+ "dishes_with_nutrition": 381,
  "dishes_with_photo": 478,
  "visual": {
   "cap": 4,
