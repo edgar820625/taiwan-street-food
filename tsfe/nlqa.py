@@ -99,6 +99,15 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
         if len(name) >= 2 and i >= 0 and not any(s <= i < e for s, e in used):
             p.conds.append(Cond("dish", dish_names[name], False, f"料理：{name}"))
             used.append((i, i + len(norm(name))))
+    # 鄉鎮地名（鹽水、關廟…）：當成所屬縣市的地區條件，不拆成食材（「鹽水」不是鹽和水）
+    from .lexicon import PLACES, is_place_at
+    for place in sorted(PLACES, key=len, reverse=True):
+        for m in re.finditer(place, t):
+            if not any(s <= m.start() < e for s, e in used) and is_place_at(t, m.start(), m.end()):
+                county = PLACES[place]
+                if county not in [c.value for c in p.conds if c.kind == "region"]:
+                    p.conds.append(Cond("region", county, not _soft_before(t, m.start()), f"地區：{county}（{place}）"))
+                used.append(m.span())
     # 食材大類（要比風味早，避免「海鮮」被當成「鮮」）
     for word in ["海鮮", "海產", "水產", "肉類"]:
         i = t.find(word)
@@ -150,7 +159,7 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
             add("category", cat, False, f"分類：{cat}", (i, i + len(w)))
     for r in REGIONS:
         i = t.find(r)
-        if i >= 0:
+        if i >= 0 and not any(s <= i < e for s, e in used) and r not in [c.value for c in p.conds if c.kind == "region"]:
             add("region", r, not _soft_before(t, i), f"地區：{r}", (i, i + len(r)))
     # 製作方式、難易度
     for mth in config.METHODS:

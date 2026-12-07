@@ -181,12 +181,13 @@ CRISPY_CATEGORIES = {"糕餅類", "炸物類"}   # 花生糖、米香、方塊�
 
 
 def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[str], main: str | None = None,
-              category: str | None = None) -> dict[str, list[str]]:
+              category: str | None = None, region: str | None = None) -> dict[str, list[str]]:
     """規則式標註。名稱裡出現的詞權重最高；步驟和食材的詞要出現至少 2 次才算。
     「脆」「酥」只給炸、烤的料理，或名稱本身就有這個字的料理。"""
     ing = norm(" ".join(ingredients))
     steps = norm(steps_text)
-    nm = norm(name)
+    from .lexicon import strip_place
+    nm = strip_place(norm(name), region)   # 名稱開頭的地名（鹽水意麵的鹽水）不算口感風味線索
     # 主要做法：有傳就用（資料管線依各食譜出現次數決定），否則從做法清單推
     main = main or main_method(methods)
     if nm.startswith("炸") and "炸醬" not in nm:

@@ -135,7 +135,8 @@ def export() -> dict:
         for f in ("photo_vecs.bin", "photos.json", "recipe_vecs.bin", "recipe_vecs.json", "gallery.json"):
             (out / f).unlink(missing_ok=True)
 
-    meta = {"pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
+    from .lexicon import PLACES
+    meta = {"places": PLACES, "pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
             "intensity": config.INTENSITY, "methods": config.METHODS, "difficulty": config.DIFFICULTY,
             "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),

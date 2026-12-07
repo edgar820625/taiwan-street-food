@@ -104,3 +104,13 @@ def test_snack_with_explicit_category_keeps_category():
     kinds = [(c.kind, c.value) for c in parse("酥脆的炸物點心").conds]
     assert ("category", "炸物類") in kinds and not any(k == "category_any" for k, _ in kinds)
     assert any(k == "category_any" for k, _ in [(c.kind, c.value) for c in parse("甜甜的點心").conds])
+
+
+def test_place_names_are_regions_not_ingredients():
+    from tsfe.nlqa import parse
+    c = [(x.kind, x.value) for x in parse("鹽水的意麵").conds]
+    assert ("region", "台南") in c and not any(k == "include" and "鹽" in v for k, v in c)
+    c = [(x.kind, x.value) for x in parse("加鹽水煮的蝦").conds]
+    assert ("region", "台南") not in c
+    from tsfe.analysis import auto_tags
+    assert "鹹" not in auto_tags("鹽水意麵", ["意麵", "蔥"], "", ["煮"], region="台南")["flavor"]

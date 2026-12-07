@@ -147,6 +147,17 @@
     Object.keys(DATA.names).sort((a, b) => b.length - a.length).forEach((n) => {
       const i = t.indexOf(T.norm(n)); if (n.length >= 2 && i >= 0 && !isUsed(i)) add('dish', DATA.names[n], false, '料理：' + n, [i, i + n.length]);
     });
+    // 鄉鎮地名（鹽水、關廟…）：當成所屬縣市的地區條件，不拆成食材（「鹽水」不是鹽和水）
+    Object.keys(M.places || {}).sort((a, b) => b.length - a.length).forEach((pl) => {
+      let i = -1;
+      while ((i = t.indexOf(pl, i + 1)) >= 0) {
+        // 前後接著動作時是一般詞，不是地名（「加鹽水煮」「泡鹽水」）
+        if (isUsed(i) || (i > 0 && '加用泡以放倒入沾浸淋灑撒調'.includes(t[i - 1])) || '煮泡浸醃燙洗沖漬滷蒸'.includes(t[i + pl.length] || '　')) continue;
+        const county = M.places[pl];
+        if (!conds.some((c) => c.kind === 'region' && c.value === county)) conds.push({ kind: 'region', value: county, hard: !soft(i), text: `地區：${county}（${pl}）` });
+        used.push([i, i + pl.length]);
+      }
+    });
     ['海鮮', '海產', '水產', '肉類'].forEach((w) => {
       const i = t.indexOf(w); if (i < 0) return; const ng = neg(i); const names = expand(w === '肉類' ? '肉' : w);
       add(ng ? 'exclude' : 'include', names, true, (ng ? '不含' : '含') + w, [i, i + w.length]); if (!ng) ings = ings.concat(names);
@@ -169,7 +180,7 @@
       if (['湯', '麵', '飯'].includes(w) && canon(t.slice(i, i + 2))) return;
       add('category', c, false, '分類：' + c, [i, i + w.length]);
     });
-    REGIONS.forEach((r) => { const i = t.indexOf(r); if (i >= 0 && !isUsed(i)) add('region', r, !soft(i), '地區：' + r, [i, i + r.length]); });
+    REGIONS.forEach((r) => { const i = t.indexOf(r); if (i >= 0 && !isUsed(i) && !conds.some((c) => c.kind === 'region' && c.value === r)) add('region', r, !soft(i), '地區：' + r, [i, i + r.length]); });
     M.methods.forEach((mth) => {
       const i = t.indexOf(mth); if (i < 0 || isUsed(i)) return; const ng = neg(i);
       add(ng ? 'method_not' : 'method', mth, ng || (!soft(i) && !t.includes('炸物')), (ng ? '不要' : '做法：') + mth, [i, i + mth.length]);

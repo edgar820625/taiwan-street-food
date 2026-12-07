@@ -337,11 +337,11 @@ def dish_stats(con, **_):
 
 def tag_dishes(con, **_):
     n = 0
-    for d in con.execute("SELECT id, name, category, seed_ingredients, main_method FROM dish").fetchall():
+    for d in con.execute("SELECT id, name, category, region, seed_ingredients, main_method FROM dish").fetchall():
         ings = [r[0] for r in con.execute("SELECT name FROM dish_ingredient_stat WHERE dish_id=? AND ratio>=0.3", (d["id"],))] or split(d["seed_ingredients"])
         steps = " ".join(r[0] for r in con.execute("SELECT text FROM recipe_step JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (d["id"],)))
         methods = [r[0] for r in con.execute("SELECT DISTINCT method FROM recipe_method JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (d["id"],))]
-        tags = analysis.auto_tags(d["name"], ings, steps, methods, d["main_method"], d["category"])
+        tags = analysis.auto_tags(d["name"], ings, steps, methods, d["main_method"], d["category"], d["region"])
         con.execute("DELETE FROM dish_tag WHERE dish_id=? AND source='rule'", (d["id"],))
         for kind, vals in tags.items():
             for v in vals:
