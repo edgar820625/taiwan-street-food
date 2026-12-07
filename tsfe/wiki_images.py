@@ -29,6 +29,27 @@ API_ZH = "https://zh.wikipedia.org/w/api.php"
 API_COMMONS = "https://commons.wikimedia.org/w/api.php"
 OUT = config.ROOT / "docs" / "data" / "wiki_photos.json"
 BAD = re.compile(r"(map|logo|icon|flag|seal|location|diagram|\.svg|\.gif|\.tif|地圖|標誌|位置|示意)", re.I)
+# 檔名看得出是店面、招牌、街景、活動照（不是料理本身）；Panoramio 是地點照片分享網站，幾乎都是街景店面
+SCENE = re.compile(r"(shop ?sign|storefront|\bstore\b|panoramio|店面|店一景|一景|攤車位|接見|招牌(?!菜))", re.I)
+
+
+def _load_reject() -> set[str]:
+    """data/seed/photo_reject.csv：人工看過、不是料理本身的圖片，永遠不再採用。"""
+    p = config.SEED_DIR / "photo_reject.csv"
+    if not p.exists():
+        return set()
+    with open(p, encoding="utf-8") as f:
+        return {x for r in csv.DictReader(f) for x in (r["file"], r["url"]) if x}
+
+
+REJECT = _load_reject()
+
+
+def bad_image(name: str, url: str = "") -> bool:
+    n = (name or "").removeprefix("File:")
+    if n.startswith("Food "):   # Flickr 使用者「Food 菜名, 菜名, 店名」系列，都是菜的照片
+        return BAD.search(n) is not None or n in REJECT
+    return BAD.search(n) is not None or SCENE.search(n) is not None or n in REJECT or n.replace(" ", "_") in REJECT or (url in REJECT if url else False)
 
 
 def _session():
@@ -104,7 +125,7 @@ def page_image(s, titles: list[str], others: set[str] = frozenset(), lx=None) ->
             redirected.append(t2)
     for t in order + redirected:
         img = pages[t].get("pageimage")
-        if img and not BAD.search(img):
+        if img and not bad_image(img):
             return img, "https://zh.wikipedia.org/wiki/" + t.replace(" ", "_"), (t if t in redirected else None)
     return None
 
@@ -119,7 +140,7 @@ def commons_search(s, query: str, must: list[str]) -> str | None:
     keys = [_n(m) for m in must if len(m) >= 2]
     for hit in data.get("query", {}).get("search", []):
         t = hit["title"]
-        if re.search(r"\.(jpe?g|png|webp)$", t, re.I) and not BAD.search(t) and any(k in _n(t) for k in keys):
+        if re.search(r"\.(jpe?g|png|webp)$", t, re.I) and not bad_image(t) and any(k in _n(t) for k in keys):
             return t.removeprefix("File:")
     return None
 
@@ -157,7 +178,7 @@ def openverse_search(s, names: list[str]) -> dict | None:
             continue
         for x in r.json().get("results", []):
             title = x.get("title") or ""
-            if (ov_title_ok(title, keys) and not BAD.search(title)
+            if (ov_title_ok(title, keys) and not bad_image(title, x.get("url") or "")
                     and min(x.get("width") or 999, x.get("height") or 999) >= 300):
                 lic = (x.get("license") or "").upper()
                 lic = "CC0" if lic == "CC0" else "公眾領域" if lic in ("PDM", "PD") else f"CC {lic} {x.get('license_version') or ''}".strip()
