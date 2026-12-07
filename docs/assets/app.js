@@ -317,9 +317,9 @@
   /* ---------------- 冰箱食材 ---------------- */
   T.fridge = (input, usePantry = true, maxMissing = 2) => {
     // 先依逗號、頓號、空白切開，再正規化（正規化會去掉空白，先做會把「雞蛋 番茄」黏成一個詞）
-    const words = (Array.isArray(input) ? input : String(input || '').split(/[,，;；、\s　]+/)).map(T.norm).filter(Boolean);
+    const words = (Array.isArray(input) ? input : String(input || '').split(/[,，;；、\s　]+/)).map((w) => w.trim()).filter(Boolean);
     const have = new Set(), mapped = [], unknown = [];
-    words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (T.norm(w) !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
+    words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (w !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
     const pantry = new Set(DATA.meta.pantry);
     if (usePantry) pantry.forEach((x) => have.add(x));
     const ready = [], almost = [];
