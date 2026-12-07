@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import config, db
+from . import config, db, nutrition
 from .search import Engine
 
 
@@ -50,7 +50,8 @@ def export() -> dict:
                 "source": r["source"], "url": r["url"], "title": r["title"], "author": r["author"], "servings": r["servings"],
                 "minutes": r["minutes"], "estimated": bool(r["minutes_estimated"]), "rep": bool(r["is_representative"]),
                 "fetched": (r["fetched_at"] or "")[:10], "ingredients": ings, "steps": steps, "methods": methods,
-                "kcal": n["kcal"] if n else None, "coverage": n["coverage"] if n else None})
+                "kcal": n["kcal"] if n else None, "coverage": n["coverage"] if n else None,
+                "servings_est": None if r["servings"] else nutrition.estimate_servings([(x["name"], x["g"]) for x in ings])})
 
     wiki_path = out / "wiki_photos.json"
     wiki = json.loads(wiki_path.read_text(encoding="utf-8")) if wiki_path.exists() else {}

@@ -13,7 +13,10 @@
   T.$ = $; T.esc = esc;
 
   const FULL = /[！-～]/g;
-  T.norm = (s) => String(s || '').replace(FULL, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　|\s+/g, '').replace(/臺/g, '台');
+  // 常見食材的簡體字轉正體（和 tsfe/lexicon.py 的 VARIANTS 一致）
+  const SIMP = '鸡猪鱼虾鸭鹅汤鲜酱卤饭萝丝笋姜麦盐贝蛎鲍鳗鱿蚝鳕鲑鲈鳝蛏莲荞芦苋莴苹柠凤龙枣黄绿红乌腊肠蚬鲨鲔鳞饺馄饨团烧炖凉浓锅条粮饼绞块头钱鸽蛳鳅蚂虫鲫鲤苏诺带叶茧软丽', TRAD = '雞豬魚蝦鴨鵝湯鮮醬滷飯蘿絲筍薑麥鹽貝蠣鮑鰻魷蠔鱈鮭鱸鱔蟶蓮蕎蘆莧萵蘋檸鳳龍棗黃綠紅烏臘腸蜆鯊鮪鱗餃餛飩糰燒燉涼濃鍋條糧餅絞塊頭錢鴿螄鰍螞蟲鯽鯉蘇諾帶葉繭軟麗';
+  const SIMP_RE = new RegExp('[' + SIMP + '葱麪麫鷄蝨塩]', 'g'), SIMP_MAP = Object.fromEntries([...SIMP].map((c, i) => [c, TRAD[i]]).concat([['葱', '蔥'], ['麪', '麵'], ['麫', '麵'], ['鷄', '雞'], ['蝨', '虱'], ['塩', '鹽']]));
+  T.norm = (s) => String(s || '').replace(FULL, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　|\s+/g, '').replace(/臺/g, '台').replace(SIMP_RE, (c) => SIMP_MAP[c]);
 
   /* ---------------- 設定（API 網址） ---------------- */
   T.api = () => { try { return (localStorage.getItem('tsfe_api') || '').replace(/\/$/, ''); } catch (e) { return ''; } };
@@ -66,7 +69,7 @@
       <a href="https://github.com/edgar820625/taiwan-street-food">GitHub 原始碼</a></div></footer>
       <dialog id="settings"><form method="dialog">
         <h2 class="h">連接後端 API</h2>
-        <p class="muted" style="font-size:14px">沒有連 API 時，網站用瀏覽器內的規則式檢索（文字＋食材＋條件）。在自己的電腦執行 <code>python -m tsfe api</code> 後，把網址填在這裡（例如 <code>http://localhost:8000</code>），就會改用 jina-clip-v2／CLIP 模型，並能用照片搜尋、看到爬到的食譜。</p>
+        <p class="muted" style="font-size:14px"><b>一般使用不需要設定。</b>網站本身就能用文字、條件、食材和照片搜尋（照片用瀏覽器裡的 CLIP 模型比對），食譜、營養也都已經整理好。<br>這裡只給開發者用：在自己的電腦執行 <code>python -m tsfe api</code> 後，把網址填在這裡（例如 <code>http://localhost:8000</code>），搜尋就改由後端處理，可以用較大的 jina-clip-v2 模型。</p>
         <label class="k" for="api-url">API 網址</label>
         <input type="url" id="api-url" placeholder="http://localhost:8000" value="${esc(T.api())}">
         <p id="api-status" class="muted" style="font-size:13px;min-height:20px"></p>
@@ -276,12 +279,16 @@
     const sIng = minmax(dishes.map((d) => groups.length ? groups.reduce((s, g) => s + Math.max(0, ...d.ingredients.filter((i) => g.has(i)).map((i) => (d.coreSet.has(i) ? 1 : 0.5))), 0) / groups.length : 0));
     let hard = conds.filter((c) => c.hard), soft = conds.filter((c) => !c.hard);
     const relaxed = [];
-    const keepOf = () => dishes.map((d) => hard.every((c) => T.check(d, c) !== false));
+    // 時間、份數、熱量、難易度沒有資料的料理：先只留「確定符合」的；確定符合的不到 3 道，才把資料不足的也算進來
+    const DATA_KINDS = ['minutes', 'servings', 'kcal', 'difficulty'];
+    const keepStrict = (strict) => dishes.map((d) => hard.every((c) => { const r = T.check(d, c); return strict && DATA_KINDS.includes(c.kind) ? r === true : r !== false; }));
+    const keepOf = () => { const k = keepStrict(true); return k.filter(Boolean).length >= 3 ? k : keepStrict(false); };
     let keep = keepOf();
     while (keep.filter(Boolean).length < 3 && hard.length) { const x = hard.pop(); relaxed.push(x.text); soft.push({ ...x, hard: false }); keep = keepOf(); }
     const pen = dishes.map((d) => soft.filter((c) => T.check(d, c) === false).length / (soft.length || 1));
     const score = dishes.map((d, i) => W.text * sText[i] + W.image * sImg[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
-      + 0.3 * softGrade(d, soft) + 0.02 * Math.min(d.n_recipes || 0, 10) / 10 - 1e-5 * i);
+      + 0.3 * softGrade(d, soft) + 0.02 * Math.min(d.n_recipes || 0, 10) / 10 - 1e-5 * i
+      - 0.3 * hard.filter((c) => DATA_KINDS.includes(c.kind) && T.check(d, c) == null).length);   // 資料不足、無法確認的排在確定符合的後面
     const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
     const results = order.map((i) => {
       const d = dishes[i], why = [], warn = [];
@@ -290,6 +297,7 @@
       if (ok.length) why.push('符合：' + ok.join('、'));
       const softOk = soft.filter((c) => c.kind !== 'dish' && T.check(d, c) === true).map((c) => c.text);
       if (softOk.length) why.push('也符合：' + softOk.join('、'));
+      hard.forEach((c) => { if (DATA_KINDS.includes(c.kind) && T.check(d, c) == null) warn.push(c.text + '：資料不足，無法確認'); });
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
       if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
@@ -308,7 +316,8 @@
 
   /* ---------------- 冰箱食材 ---------------- */
   T.fridge = (input, usePantry = true, maxMissing = 2) => {
-    const words = (Array.isArray(input) ? input : T.norm(input).replace(/[,，;；\s]/g, '、').split('、')).filter(Boolean);
+    // 先依逗號、頓號、空白切開，再正規化（正規化會去掉空白，先做會把「雞蛋 番茄」黏成一個詞）
+    const words = (Array.isArray(input) ? input : String(input || '').split(/[,，;；、\s　]+/)).map(T.norm).filter(Boolean);
     const have = new Set(), mapped = [], unknown = [];
     words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (T.norm(w) !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
     const pantry = new Set(DATA.meta.pantry);

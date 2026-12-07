@@ -329,14 +329,21 @@ class Engine:
                 total += 1.0 if self.check(d, c) is True else 0.0
         return total / len(cs)
 
+    DATA_KINDS = ("minutes", "servings", "kcal", "difficulty")
+
     def _apply_hard(self, hard: list[nlqa.Cond]) -> np.ndarray:
-        keep = np.ones(len(self.dishes), dtype=bool)
-        for i, d in enumerate(self.dishes):
-            for c in hard:
-                if self.check(d, c) is False:
-                    keep[i] = False
-                    break
-        return keep
+        """時間、份數、熱量、難易度沒有資料的料理：先只留確定符合的；確定符合的太少，才把資料不足的也算進來。"""
+        def run(strict: bool) -> np.ndarray:
+            keep = np.ones(len(self.dishes), dtype=bool)
+            for i, d in enumerate(self.dishes):
+                for c in hard:
+                    r = self.check(d, c)
+                    if r is False or (strict and r is None and c.kind in self.DATA_KINDS):
+                        keep[i] = False
+                        break
+            return keep
+        keep = run(True)
+        return keep if keep.sum() >= config.RELAX_BELOW else run(False)
 
     def _explain(self, i, score, s_text, s_img, s_ing, penalty, hit, hard, soft) -> DishResult:
         d = self.dishes[i]

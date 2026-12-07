@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tsfe_theme')==='g'?'g':'b'}catch(e){document.documentElement.dataset.theme='b'}</script>
-<link rel="stylesheet" href="assets/style.css?v=20261207b">
+<link rel="stylesheet" href="assets/style.css?v=20261207c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -17,17 +17,17 @@
   <div style="display:flex;flex-direction:column;gap:12px">
     <span class="k cyan">外觀相似搜尋 · 這張照片最可能是</span>
     <div style="display:flex;align-items:baseline;gap:18px;flex-wrap:wrap"><span class="glow yellow" id="guess" style="font-size:64px;font-weight:900;line-height:1">？</span><a id="guess-link" href="#" style="font-weight:700;display:none">查看食譜與營養 →</a></div>
-    <span class="muted" style="font-size:14px;max-width:620px">第 1 名明顯高於第 2 名時，會從下方清單排除它本身；分數差距不夠大時，不排除任何料理。同一分類最多列 4 道。</span>
+    <span class="muted" id="rule" style="font-size:14px;max-width:620px;display:none">第 1 名明顯高於第 2 名時，會從下方清單排除它本身；分數差距不夠大時，不排除任何料理。同一分類最多列 4 道。</span>
     <div class="frow"><span class="k" style="width:auto">範圍</span><button type="button" class="chip" data-s="台灣小吃" aria-pressed="true">台灣小吃</button><button type="button" class="chip" data-s="" aria-pressed="false">全部</button></div>
   </div>
   <div></div>
 </div></section>
 <main class="wrap">
   <div id="note"></div>
-  <h2 class="h" style="border-top:1px solid var(--line);padding-top:16px">外觀相似的其他台灣料理</h2>
+  <h2 class="h" id="out-h" style="border-top:1px solid var(--line);padding-top:16px;display:none">外觀相似的其他台灣料理</h2>
   <div class="grid3" id="out"></div>
 </main>
-<script src="assets/app.js?v=20261207b"></script>
+<script src="assets/app.js?v=20261207c"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -39,7 +39,9 @@
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t">${esc(x.name)}</span><span class="k">${esc(x.category)}</span></div>
       <ul class="why"><li>✓ ${x.score != null ? '外觀相似（' + x.score.toFixed(3) + '）' : '食材相近'}</li><li>✓ 共有主要食材：${esc((x.shared || []).join('、') || '—')}</li></ul></a>`;
 
-  const resetGuess = (text = '？') => { $('#guess').textContent = text; $('#guess-link').style.display = 'none'; $('#out').innerHTML = ''; };
+  // 還沒有結果時，不顯示排序規則和「外觀相似的其他料理」標題，避免一個空區塊
+  const showOut = (on) => { $('#out-h').style.display = on ? '' : 'none'; $('#rule').style.display = on ? '' : 'none'; };
+  const resetGuess = (text = '？') => { $('#guess').textContent = text; $('#guess-link').style.display = 'none'; $('#out').innerHTML = ''; showOut(false); };
   function demo() {
     if (T.hasPhotos() && !T.api() && !file) {   // 還沒上傳照片：不要先顯示「肉圓」，以免被當成辨識結果
       resetGuess();
@@ -53,7 +55,7 @@
     const base = D.dishes.find((d) => d.name === '肉圓');
     $('#guess').textContent = base.name; $('#guess-link').href = 'dish.html?id=' + base.id; $('#guess-link').style.display = '';
     const sims = T.similarByIngredients(base, 6, scope === '台灣小吃').map((x) => ({ ...x, score: null, shared: x.core.filter((i) => base.core.includes(i)) }));
-    $('#out').innerHTML = sims.map(card).join('');
+    $('#out').innerHTML = sims.map(card).join(''); showOut(true);
   }
   async function run() {
     if (file && T.hasPhotos() && !T.api()) {
@@ -64,7 +66,7 @@
         const r = await T.visual(v, scope || null);
         $('#note').innerHTML = r.excluded ? '' : '<p class="notice" style="margin-bottom:24px">第 1 名與第 2 名分數接近，未排除任何料理。</p>';
         $('#guess').textContent = r.guess.name; $('#guess-link').href = T.dishLink(r.guess.id, 'visual', { title: '外觀相似搜尋', conds: [], why: ['這張照片最可能是這道料理' + (r.score != null ? '（相似度 ' + (+r.score).toFixed(3) + '）' : '')], warn: [], match: r.guess.match ? r.guess.match.url : null }); $('#guess-link').style.display = '';
-        $('#out').innerHTML = r.results.map((x, i) => card({ ...x, photo: x.match && x.match.url }, i)).join('');
+        $('#out').innerHTML = r.results.map((x, i) => card({ ...x, photo: x.match && x.match.url }, i)).join(''); showOut(true);
       } catch (e) {
         console.warn(e);
         resetGuess();
@@ -80,7 +82,7 @@
       const r = await T.post('/api/visual', { image: file, scope });
       $('#note').innerHTML = r.excluded_self ? '' : '<p class="notice" style="margin-bottom:24px">第 1 名與第 2 名分數接近，未排除任何料理。</p>';
       $('#guess').textContent = r.guess.name; $('#guess-link').href = T.dishLink(r.guess.id, 'visual', { title: '外觀相似搜尋', conds: [], why: ['這張照片最可能是這道料理' + (r.score != null ? '（相似度 ' + (+r.score).toFixed(3) + '）' : '')], warn: [], match: r.guess.match ? r.guess.match.url : null }); $('#guess-link').style.display = '';
-      $('#out').innerHTML = r.results.map((x, i) => card({ ...(D.byId[x.id] || {}), ...x }, i)).join('');
+      $('#out').innerHTML = r.results.map((x, i) => card({ ...(D.byId[x.id] || {}), ...x }, i)).join(''); showOut(true);
     } catch (e) { $('#note').innerHTML = '<p class="notice warn">API 連線失敗，請確認後端已啟動。</p>'; }
   }
   $('#file').addEventListener('change', (e) => {

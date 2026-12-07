@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tsfe_theme')==='g'?'g':'b'}catch(e){document.documentElement.dataset.theme='b'}</script>
-<link rel="stylesheet" href="assets/style.css?v=20261207b">
+<link rel="stylesheet" href="assets/style.css?v=20261207c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
 <main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
-<script src="assets/app.js?v=20261207b"></script>
+<script src="assets/app.js?v=20261207c"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -87,7 +87,9 @@
 
   const byPhoto = T.hasPhotos() ? await T.similarByPhoto(d, 4) : null;
   const sims = byPhoto || T.similarByIngredients(d, 4);
-  $('#main').innerHTML = `<a href="javascript:history.back()" style="font-weight:700;text-decoration:none;padding-top:24px;display:inline-block">← 回到搜尋結果</a>
+  const fromP = new URLSearchParams(location.search).get('from');
+  const back = { search: '← 回到搜尋結果', fridge: '← 回到冰箱食材', visual: '← 回到外觀相似', similar: '← 回上一道料理' }[fromP];
+  $('#main').innerHTML = `<a href="${back && history.length > 1 ? 'javascript:history.back()' : 'index.html'}" style="font-weight:700;text-decoration:none;padding-top:24px;display:inline-block">${back || '← 回到搜尋'}</a>
     <div class="two" style="display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:start;border-bottom:1px solid var(--line);padding-bottom:32px">
       <div style="display:flex;flex-direction:column;gap:10px"><div id="main-photo">${T.ph(0, '料理照片', '', (gallery[0] || {}).url || '').replace('class="ph"', 'class="ph" style="aspect-ratio:4/3"')}</div>
         <p class="muted" id="photo-cap" style="font-size:12px;margin:0;min-height:18px">${capOf(gallery[0])}</p>
@@ -114,18 +116,19 @@
   if (!recipes.length && local.length) {
     const showL = (i) => {
       const r = local[i];
-      const stepRows = r.steps.map((st, k) => {
+      let no = 0;   // 沒有動作的步驟（像「完成」「備料」）不列出，編號跟著顯示的步驟走
+      const stepRows = r.steps.map((st) => {
         const meta = [st.heat, st.tool, st.min ? '約 ' + Math.round(st.min) + ' 分鐘' : ''].filter(Boolean).join(' · ');
         const main = [st.act, st.items].filter(Boolean).join('｜');
         if (!main && !meta) return '';
-        return `<li><span class="n">${String(k + 1).padStart(2, '0')}</span><span>${esc(main || '（其他處理）')}${meta ? `<span class="meta">${esc(meta)}</span>` : ''}</span></li>`;
+        return `<li><span class="n">${String(++no).padStart(2, '0')}</span><span>${esc(main || '（其他處理）')}${meta ? `<span class="meta">${esc(meta)}</span>` : ''}</span></li>`;
       }).join('');
       const heat = stepRows;
       $('#lbody').innerHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
         <div><h2 class="h">食材與份量</h2><table class="ing"><tbody>${r.ingredients.map((x) => `<tr><td>${esc(x.name || '（未對應）')}</td><td class="muted" style="font-size:13px">原文：${esc(x.raw)}</td><td style="text-align:right">${x.g ? x.g + ' g' : '—'}</td></tr>`).join('')}</tbody></table>
-          <div class="muted" style="font-size:13px;margin-top:12px">份數 ${r.servings ?? '未標示'} 人份 · 製作時間約 ${r.minutes ? Math.round(r.minutes) : '—'} 分鐘${r.estimated ? '（估計）' : ''}${r.kcal ? ` · 這份食譜每人份約 ${Math.round(r.kcal)} kcal` : ''}</div></div>
+          <div class="muted" style="font-size:13px;margin-top:12px">份數 ${r.servings ? r.servings + ' 人份' : (r.servings_est ? `未標示（依總重估約 ${r.servings_est} 人份）` : '未標示')} · 製作時間約 ${r.minutes ? Math.round(r.minutes) : '—'} 分鐘${r.estimated ? '（估計）' : ''}${r.kcal ? ` · 這份食譜每人份約 ${Math.round(r.kcal)} kcal` : ''}</div></div>
         <div><h2 class="h">做法摘要</h2>
-          <p style="margin-top:0">共 ${r.steps.length} 個步驟 · 製作方式：${esc((r.methods || []).join('、') || '—')}</p>
+          <p style="margin-top:0">原食譜共 ${r.steps.length} 個步驟${no < r.steps.length ? `（列出有動作的 ${no} 步）` : ''} · 製作方式：${esc((r.methods || []).join('、') || '—')}</p>
           <p class="muted" style="font-size:13px;margin:-6px 0 12px">每步列出「動作｜用到的食材」與火候、器具、時間，由步驟內容自動整理</p>
           ${heat ? `<ol class="steps">${heat}</ol>` : '<p class="muted">這份食譜的步驟無法自動整理，請看原始食譜。</p>'}
           <p style="margin-top:18px"><a href="${esc(r.url)}" target="_blank" rel="noopener">到原網站看完整步驟 →</a></p>

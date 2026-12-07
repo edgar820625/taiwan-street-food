@@ -84,6 +84,10 @@ def methods_of(steps: list[str]) -> list[str]:
             if m == "炸" and "氣炸" in found and not any(w in text.replace("氣炸", "") for w in words):
                 continue
             found.append(m)
+    # 「拌勻」「冰鎮」在熱菜裡也很常見（拌勻醬汁、拌飯），只有整份食譜沒有加熱做法、或明寫「涼拌」時才算涼拌
+    HEAT = ("炸", "氣炸", "煎", "炒", "蒸", "煮", "燙", "滷", "燉", "烤")
+    if "涼拌" in found and "涼拌" not in text and any(m in found for m in HEAT):
+        found.remove("涼拌")
     if not found or any(h in text for h in NO_COOK_HINT):
         if not any(m in found for m in ("炸", "氣炸", "煎", "炒", "蒸", "煮", "燙", "滷", "燉", "烤")):
             found = [m for m in found if m == "涼拌"] + ["免開火"]

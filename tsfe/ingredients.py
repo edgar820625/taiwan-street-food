@@ -144,6 +144,8 @@ def is_section(raw: str) -> bool:
 
 def parse_line(raw: str, lx: Lexicon) -> ParsedIngredient:
     text = norm(raw)
+    # 用表情符號當單位：「大🥄」「2🥄」→ 大匙／匙
+    text = text.replace("大🥄", "大匙").replace("小🥄", "小匙").replace("🥄", "匙").replace("🍵", "杯")
     optional = bool(re.search(r"(可省略|選用|optional|\(可不加\))", text))
     text = re.sub(r"[（(][^）)]*[）)]", "", text)        # 拿掉括號註解
     text = re.sub(r"[A-Za-z]{4,}.*$", "", text) if re.search(r"[\u4e00-\u9fff]", text) else text   # 「鹽 適量 Salt to taste」

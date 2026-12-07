@@ -89,6 +89,12 @@ def per100g(con: sqlite3.Connection) -> dict[str, dict]:
     return out
 
 
+def estimate_servings(items: list[tuple[str | None, float | None]]) -> int:
+    """食譜沒寫份數時，依可食總重估：每人份約 SERVING_G 克（至少 1 人份）。"""
+    total = sum(g for n, g in items if g and n not in ZERO_KCAL)
+    return max(1, round(total / config.SERVING_G)) if total else 1
+
+
 def recipe_nutrition(items: list[tuple[str | None, float | None]], servings: float | None,
                      fried: bool, table: dict[str, dict], minor: set[str] | None = None) -> dict | None:
     """items: [(標準食材, 克數)]；minor 是調味料等「沒有克數也沒關係」的食材。回傳每人份營養與覆蓋率。"""
@@ -115,7 +121,7 @@ def recipe_nutrition(items: list[tuple[str | None, float | None]], servings: flo
         oil = total_w * config.OIL_ABSORPTION
         for k in acc:
             acc[k] += oil * OIL_PER_100G[k] / 100
-    s = servings or 1
+    s = servings or estimate_servings(items)   # 沒寫份數：依總重估，不把整份當一人份
     out = {k: round(v / s, 1) for k, v in acc.items()}
     out["coverage"] = round(covered_w / total_w * portion_cov, 3)
     return out
