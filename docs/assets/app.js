@@ -153,6 +153,8 @@
       while ((i = t.indexOf(pl, i + 1)) >= 0) {
         // 前後接著動作時是一般詞，不是地名（「加鹽水煮」「泡鹽水」）
         if (isUsed(i) || (i > 0 && '加用泡以放倒入沾浸淋灑撒調'.includes(t[i - 1])) || '煮泡浸醃燙洗沖漬滷蒸'.includes(t[i + pl.length] || '　')) continue;
+        // 地名是食材名稱的一部分時（關廟麵是一種麵條）以食材為準
+        if (DATA.aliasKeys.some((a) => a.length > pl.length && a.includes(pl) && t.indexOf(a) >= 0 && t.indexOf(a) <= i && i < t.indexOf(a) + a.length)) continue;
         const county = M.places[pl];
         if (!conds.some((c) => c.kind === 'region' && c.value === county)) conds.push({ kind: 'region', value: county, hard: !soft(i), text: `地區：${county}（${pl}）` });
         used.push([i, i + pl.length]);
@@ -177,7 +179,8 @@
     if (/低卡|低熱量|減肥|減脂/.test(t)) add('kcal', 500, false, '每人份 ≤ 500 kcal');
     Object.entries(CAT).forEach(([w, c]) => {
       const i = t.indexOf(w); if (i < 0 || isUsed(i) || conds.some((x) => x.kind === 'category' && x.value === c)) return;
-      if (['湯', '麵', '飯'].includes(w) && canon(t.slice(i, i + 2))) return;
+      // 「麵」是食材名稱的一部分（關廟麵、意麵），不當成分類
+      if (['湯', '麵', '飯'].includes(w) && (canon(t.slice(i, i + 2)) || DATA.aliasKeys.some((a) => a.length >= 2 && a.includes(w) && t.indexOf(a) >= 0 && t.indexOf(a) <= i && i < t.indexOf(a) + a.length))) return;
       add('category', c, false, '分類：' + c, [i, i + w.length]);
     });
     REGIONS.forEach((r) => { const i = t.indexOf(r); if (i >= 0 && !isUsed(i) && !conds.some((c) => c.kind === 'region' && c.value === r)) add('region', r, !soft(i), '地區：' + r, [i, i + r.length]); });

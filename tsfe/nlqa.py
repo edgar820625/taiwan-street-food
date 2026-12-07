@@ -103,7 +103,9 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     from .lexicon import PLACES, is_place_at
     for place in sorted(PLACES, key=len, reverse=True):
         for m in re.finditer(place, t):
-            if not any(s <= m.start() < e for s, e in used) and is_place_at(t, m.start(), m.end()):
+            # 地名是食材名稱的一部分時（關廟麵是一種麵條）以食材為準
+            in_ing = any(a in t and t.find(a) <= m.start() < t.find(a) + len(a) for a in lx.alias if place in a and len(a) > len(place))
+            if not any(s <= m.start() < e for s, e in used) and is_place_at(t, m.start(), m.end()) and not in_ing:
                 county = PLACES[place]
                 if county not in [c.value for c in p.conds if c.kind == "region"]:
                     p.conds.append(Cond("region", county, not _soft_before(t, m.start()), f"地區：{county}（{place}）"))
@@ -154,8 +156,9 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     for w, cat in CATEGORY_WORDS.items():
         i = t.find(w)
         if i >= 0 and not any(s <= i < e for s, e in used) and cat not in [c.value for c in p.conds if c.kind == "category"]:
-            if w in ("湯", "麵", "飯") and lx.canon(t[i:i + 2]) is not None:
-                continue
+            if w in ("湯", "麵", "飯") and (lx.canon(t[i:i + 2]) is not None
+                                          or any(a in t and t.find(a) <= i < t.find(a) + len(a) for a in lx.alias if len(a) >= 2 and w in a)):
+                continue   # 「麵」是食材名稱的一部分（關廟麵、意麵），不當成分類
             add("category", cat, False, f"分類：{cat}", (i, i + len(w)))
     for r in REGIONS:
         i = t.find(r)

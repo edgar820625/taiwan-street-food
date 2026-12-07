@@ -114,3 +114,9 @@ def test_place_names_are_regions_not_ingredients():
     assert ("region", "台南") not in c
     from tsfe.analysis import auto_tags
     assert "鹹" not in auto_tags("鹽水意麵", ["意麵", "蔥"], "", ["煮"], region="台南")["flavor"]
+
+
+def test_place_inside_ingredient_name():
+    from tsfe.nlqa import parse
+    c = [(x.kind, x.value) for x in parse("關廟麵可以做什麼").conds]
+    assert ("include", ["麵條"]) in c and not any(k == "region" for k, _ in c)
