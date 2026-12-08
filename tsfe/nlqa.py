@@ -36,12 +36,18 @@ SCENES = [
     (r"下飯|配飯|配白飯", ["台菜熱炒類", "滷味小菜類"], "下飯菜", None),
     (r"消暑|解暑|清涼|冰品", ["甜品冰品類", "飲品類", "手搖飲類"], "消暑", "冰"),
     (r"點心", ["糕餅類", "粿類", "煎餅包類", "甜品冰品類"], "點心", None),
+    (r"飲料|飲品|喝的", ["飲品類", "手搖飲類"], "飲料", None),
 ]
 REGIONS = ["台北", "新北", "基隆", "桃園", "新竹", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
            "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "眷村", "原住民", "清真"]
 TEXTURE_SYN = {"香脆": "脆", "香酥": "酥", "酥酥": "酥", "酥脆": "脆", "脆脆": "脆", "QQ": "Q彈", "Q": "Q彈", "彈牙": "Q彈", "黏": "黏糯", "糯": "黏糯",
                "嫩": "滑嫩", "綿": "綿密", "嚼勁": "有嚼勁", "爆汁": "多汁", "稠": "濃稠"}
-FLAVOR_SYN = {"甜甜": "甜", "鹹鹹": "鹹", "酸酸": "酸", "辣辣": "辣", "麻辣": "辣", "鮮甜": "鮮"}
+FLAVOR_SYN = {"甜甜": "甜", "鹹鹹": "鹹", "酸酸": "酸", "辣辣": "辣", "麻辣": "辣", "鮮甜": "鮮",
+              "重口味": "濃郁", "口味重": "濃郁", "重鹹": "濃郁", "清爽": "清淡", "爽口": "清淡", "不油膩": "清淡", "口味淡": "清淡"}
+# 素食：排除這些大類與葷料（蛋、奶可以，即台灣常見的蛋奶素）
+MEAT_GROUPS = {"豬肉類", "禽肉類", "牛羊肉類", "海鮮水產", "魚漿製品"}
+MEAT_EXTRA = {"叉燒", "培根", "火腿", "肉燥", "肉鬆", "臘腸", "貢丸", "香腸", "豬血糕", "餛飩", "豬油", "糯米腸",
+              "蠔油", "魚露", "雞高湯", "柴魚", "扁魚", "蝦皮", "蝦米", "干貝"}
 
 
 @dataclass
@@ -154,14 +160,19 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     m = re.search(r"(\d+|[一二兩三四五六七八九十])\s*(個人|人份|人吃|位|人)", t)
     if m:
         n = _num(m.group(1))
-        hard = not (_soft_before(t, m.start()) or "適合" in t[:m.start()])
-        add("servings", n, hard, f"約 {n:g} 人份", m.span())
+        # 份數一律當軟條件：多數食譜沒寫份數，而且份量本來就能調整
+        add("servings", n, False, f"約 {n:g} 人份", m.span())
     # 熱量
     m = re.search(r"(\d+)\s*(大卡|卡|kcal)\s*(以下|以內|內)?", t, re.I)
     if m:
         add("kcal", float(m.group(1)), not _soft_before(t, m.start()), f"每人份 ≤ {m.group(1)} kcal", m.span())
     if re.search(r"低卡|低熱量|減肥|減脂", t):
         add("kcal", 500.0, False, "每人份 ≤ 500 kcal", (0, 0))
+    # 素食（蛋奶素）：排除肉、海鮮與葷料
+    m = re.search(r"素食|吃素|素的|蔬食|全素|蛋奶素|素料理", t)
+    if m:
+        meat = sorted({n for n, g in lx.group.items() if g in MEAT_GROUPS} | MEAT_EXTRA)
+        add("exclude", meat, True, "素食（不含肉、海鮮）", m.span())
     # 情境詞（夜市、下午茶、宵夜、下飯、消暑、點心）
     for pat, cats, label, name_has in SCENES:
         m = re.search(pat, t)
@@ -183,7 +194,9 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
             if w in ("湯", "麵", "飯") and (lx.canon(t[i:i + 2]) is not None
                                           or any(a in t and t.find(a) <= i < t.find(a) + len(a) for a in lx.alias if len(a) >= 2 and w in a)):
                 continue   # 「麵」是食材名稱的一部分（關廟麵、意麵），不當成分類
-            add("category", cat, False, f"分類：{cat}", (i, i + len(w)))
+            # 分類詞在句尾就是要找的東西（「清淡的湯」「藥膳鍋」），當硬條件；其他位置是修飾，當軟條件
+            at_end = w in ("湯", "羹", "麵", "飯", "粥") and i + len(w) == len(re.sub(r"[。！？!?.\s]+$", "", t))
+            add("category", cat, at_end and not _soft_before(t, i), f"分類：{cat}", (i, i + len(w)))
     for r in REGIONS:
         i = t.find(r)
         if i >= 0 and not any(s <= i < e for s, e in used) and r not in [c.value for c in p.conds if c.kind == "region"]:
@@ -210,6 +223,8 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
         i = t.find(word)
         if i >= 0 and tag not in [c.value for c in p.conds if c.kind == "texture"] and not any(s <= i < e for s, e in used):
             add("texture", tag, False, f"口感：{tag}", (i, i + len(word)))
+    if "麻辣" in t and not any(c.kind == "flavor" and c.value == "麻" for c in p.conds):
+        p.conds.append(Cond("flavor", "麻", False, "風味：麻"))
     for word, tag in sorted(list(FLAVOR_SYN.items()) + [(x, x) for x in config.FLAVORS + config.INTENSITY + config.AROMAS], key=lambda x: -len(x[0])):
         i = t.find(word)
         if i < 0 or any(s <= i < e for s, e in used):

@@ -138,3 +138,21 @@ def test_scenes_and_methods():
     assert ("category", "分類：炸物類") in k("酥脆的炸物點心") and ("category_any", "情境：點心") not in k("酥脆的炸物點心")
     assert ("include", "含 米（各種米）") in k("Q彈的米製點心")
     assert not any(t == "include" for t, _ in k("夏天消暑的冰品"))
+
+
+def test_vegetarian_flavor_words():
+    p = nlqa.parse("素食可以吃的小吃", lx)
+    ex = [c for c in p.conds if c.kind == "exclude"]
+    assert ex and ex[0].hard and "豬肉" in ex[0].value and "蝦" in ex[0].value and "雞蛋" not in ex[0].value
+    p = nlqa.parse("麻辣重口味", lx)
+    got = {(c.kind, c.value) for c in p.conds}
+    assert {("flavor", "麻"), ("flavor", "辣"), ("intensity", "濃郁")} <= got
+    p = nlqa.parse("酸酸甜甜的飲料", lx)
+    assert any(c.kind == "category_any" and set(c.value) == {"飲品類", "手搖飲類"} for c in p.conds)
+    p = nlqa.parse("不要辣、清淡的湯", lx)
+    assert any(c.kind == "category" and c.value == "羹湯類" and c.hard for c in p.conds)
+
+
+def test_clear_soup_is_light():
+    assert analysis.auto_tags("蛤蜊湯", ["蛤蜊", "薑"], "煮滾加入蛤蜊", ["煮"], category="羹湯類")["intensity"] == ["清淡"]
+    assert analysis.auto_tags("肉羹", ["豬肉", "太白粉"], "勾芡", ["煮"], category="羹湯類")["intensity"] != ["清淡"]

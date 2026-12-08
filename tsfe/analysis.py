@@ -168,6 +168,7 @@ AROMA_RULES = {
 }
 RICH_HINT = ["炸", "滷", "燉", "爌", "豬油", "奶油", "勾芡", "麻辣"]
 LIGHT_HINT = ["清蒸", "清燉", "汆燙", "涼拌", "清湯", "白斬"]
+HEAVY_SOUP = ["太白粉", "地瓜粉", "勾芡", "麻油", "沙茶", "咖哩", "辣油", "豬油", "奶油", "麻辣", "藥燉", "當歸", "中藥"]
 
 
 # 配料或材料名稱裡的「酥」「脆」不代表整道菜的口感（紅蔥酥、蒜酥、蛋酥、酥油…）
@@ -209,6 +210,9 @@ def auto_tags(name: str, ingredients: list[str], steps_text: str, methods: list[
     blob_all = nm + " " + ing + " " + steps + " " + " ".join(methods)
     rich = sum(blob_all.count(w) for w in RICH_HINT)
     light = sum(blob_all.count(w) for w in LIGHT_HINT)
+    # 清湯：羹湯類、名稱不是「羹」、食材沒有勾芡或重口味的東西（蛤蜊湯、竹筍湯、貢丸湯）
+    if category == "羹湯類" and "羹" not in nm and not any(w in ing for w in HEAVY_SOUP):
+        light += 2
     intensity = ["濃郁"] if rich > light else ["清淡"] if light > rich else []
     return {"texture": pick(TEXTURE_RULES, 3, texture=True), "flavor": pick(FLAVOR_RULES, 3),
             "aroma": pick(AROMA_RULES, 2), "intensity": intensity}

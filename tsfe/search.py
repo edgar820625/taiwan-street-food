@@ -261,8 +261,11 @@ class Engine:
             return v in d.region
         if k == "include":
             return any(i in d.ingredients for i in v)
-        if k == "exclude":
-            return not any(i in d.ingredients for i in v)
+        if k == "exclude":   # 食材清單之外也看名稱（食譜資料不完整時）；「雞蛋」裡的雞不算
+            nm = re.sub(r"雞蛋|蛋", "", d.name)
+            if c.text.startswith("素食") and re.search(r"[肉雞鴨鵝豬牛羊魚蝦蟹蚵]", nm):
+                return False
+            return not any(i in d.ingredients or (len(i) >= 2 and i in nm) for i in v)
         if k == "minutes":
             if d.minutes is None:
                 est = sum(analysis.METHOD_MINUTES.get(m, 10) for m in d.methods) + analysis.PREP_PER_INGREDIENT * len(d.ingredients) if d.methods else None

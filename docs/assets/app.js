@@ -137,11 +137,15 @@
     [/下飯|配飯|配白飯/, ['台菜熱炒類', '滷味小菜類'], '下飯菜'],
     [/消暑|解暑|清涼|冰品/, ['甜品冰品類', '飲品類', '手搖飲類'], '消暑', '冰'],
     [/點心/, ['糕餅類', '粿類', '煎餅包類', '甜品冰品類'], '點心'],
+    [/飲料|飲品|喝的/, ['飲品類', '手搖飲類'], '飲料'],
   ];
   const CAT = { 飯: '飯類', 粥: '粥類', 麵: '麵食類', 羹: '羹湯類', 湯: '羹湯類', 火鍋: '鍋物類', 鍋: '鍋物類', 炸物: '炸物類', 小菜: '滷味小菜類', 滷味: '滷味小菜類', 熱炒: '台菜熱炒類', 粿: '粿類', 甜點: '甜品冰品類', 甜品: '甜品冰品類', 冰品: '甜品冰品類', 糕餅: '糕餅類', 糕點: '糕餅類', 飲料: '飲品類', 手搖: '手搖飲類', 早餐: '早餐類', 早午餐: '西式早午餐', 辦桌: '辦桌菜類', 國宴: '國宴菜類', 日式: '日式料理', 韓式: '韓式料理', 泰式: '東南亞料理', 越南: '東南亞料理', 川菜: '中式各地料理' };
   const REGIONS = ['台北', '新北', '基隆', '桃園', '新竹', '台中', '彰化', '南投', '雲林', '嘉義', '台南', '高雄', '屏東', '宜蘭', '花蓮', '台東', '澎湖', '金門', '馬祖', '蘭嶼', '客家', '眷村', '原住民', '清真'];
   const TEX_SYN = { 香脆: '脆', 香酥: '酥', 酥酥: '酥', 酥脆: '脆', 脆脆: '脆', QQ: 'Q彈', Q: 'Q彈', 彈牙: 'Q彈', 黏: '黏糯', 糯: '黏糯', 嫩: '滑嫩', 綿: '綿密', 嚼勁: '有嚼勁', 爆汁: '多汁', 稠: '濃稠' };
-  const FLA_SYN = { 甜甜: '甜', 鹹鹹: '鹹', 酸酸: '酸', 辣辣: '辣', 麻辣: '辣', 鮮甜: '鮮' };
+  const FLA_SYN = { 甜甜: '甜', 鹹鹹: '鹹', 酸酸: '酸', 辣辣: '辣', 麻辣: '辣', 鮮甜: '鮮', 重口味: '濃郁', 口味重: '濃郁', 重鹹: '濃郁', 清爽: '清淡', 爽口: '清淡', 不油膩: '清淡', 口味淡: '清淡' };
+  // 素食（蛋奶素）：排除這些大類與葷料
+  const MEAT_GROUPS = ['豬肉類', '禽肉類', '牛羊肉類', '海鮮水產', '魚漿製品'];
+  const MEAT_EXTRA = ['叉燒', '培根', '火腿', '肉燥', '肉鬆', '臘腸', '貢丸', '香腸', '豬血糕', '餛飩', '豬油', '糯米腸', '蠔油', '魚露', '雞高湯', '柴魚', '扁魚', '蝦皮', '蝦米', '干貝'];
   const num = (s) => { if (/^\d+(\.\d+)?$/.test(s)) return +s; if (!s) return null; if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? CN[a] || 1 : 1) * 10 + (b ? CN[b] || 0 : 0); } return CN[s[0]] ?? null; };
 
   T.parse = (query) => {
@@ -181,10 +185,12 @@
     }
     if (t.includes('快速')) add('minutes', 30, false, '製作時間 ≤ 30 分鐘', [t.indexOf('快速'), t.indexOf('快速') + 2]);
     m = t.match(/(\d+|[一二兩三四五六七八九十])(個人|人份|人吃|位|人)/);
-    if (m) { const n = num(m[1]); add('servings', n, !(soft(m.index) || t.slice(0, m.index).includes('適合')), `約 ${n} 人份`, [m.index, m.index + m[0].length]); }
+    if (m) { const n = num(m[1]); add('servings', n, false, `約 ${n} 人份`, [m.index, m.index + m[0].length]); }   // 份數一律當軟條件：多數食譜沒寫份數
     m = t.match(/(\d+)(大卡|卡|kcal)/i);
     if (m) add('kcal', +m[1], !soft(m.index), `每人份 ≤ ${m[1]} kcal`, [m.index, m.index + m[0].length]);
     if (/低卡|低熱量|減肥|減脂/.test(t)) add('kcal', 500, false, '每人份 ≤ 500 kcal');
+    // 素食（蛋奶素）：排除肉、海鮮與葷料
+    { const m = t.match(/素食|吃素|素的|蔬食|全素|蛋奶素|素料理/); if (m) add('exclude', [...new Set([...Object.keys(DATA.ing.group || {}).filter((n) => MEAT_GROUPS.includes(DATA.ing.group[n])), ...MEAT_EXTRA])], true, '素食（不含肉、海鮮）', [m.index, m.index + m[0].length]); }
     // 情境詞：對應到幾個分類（軟條件），和 tsfe/nlqa.py 的 SCENES 相同
     SCENES.forEach(([re, cats, text, extra]) => {
       const m = t.match(re); if (!m || isUsed(m.index)) return;
@@ -199,7 +205,8 @@
       if (conds.some((x) => x.kind === 'category_any' && x.value.includes(c))) return;   // 已經在情境裡（下午茶甜點的「甜點」）
       // 「麵」是食材名稱的一部分（關廟麵、意麵），不當成分類
       if (['湯', '麵', '飯'].includes(w) && (canon(t.slice(i, i + 2)) || DATA.aliasKeys.some((a) => a.length >= 2 && a.includes(w) && t.indexOf(a) >= 0 && t.indexOf(a) <= i && i < t.indexOf(a) + a.length))) return;
-      add('category', c, false, '分類：' + c, [i, i + w.length]);
+      // 湯、羹、麵、飯、粥、鍋在句尾就是要找的東西（「清淡的湯」「藥膳鍋」），當硬條件；其他位置、其他分類當軟條件
+      add('category', c, ['湯', '羹', '麵', '飯', '粥'].includes(w) && i + w.length === t.replace(/[。！？!?.\s]+$/, '').length && !soft(i), '分類：' + c, [i, i + w.length]);
     });
     REGIONS.forEach((r) => { const i = t.indexOf(r); if (i >= 0 && !isUsed(i) && !conds.some((c) => c.kind === 'region' && c.value === r)) add('region', r, !soft(i), '地區：' + r, [i, i + r.length]); });
     M.methods.forEach((mth) => {
@@ -210,6 +217,7 @@
     if (t.includes('新手')) add('difficulty', '簡單', false, '難易度：簡單');
     const tex = [...Object.entries(TEX_SYN), ...M.textures.map((x) => [x, x])].sort((a, b) => b[0].length - a[0].length);
     tex.forEach(([w, tag]) => { const i = t.indexOf(w); if (i >= 0 && !isUsed(i) && !conds.some((c) => c.kind === 'texture' && c.value === tag)) add('texture', tag, false, '口感：' + tag, [i, i + w.length]); });
+    if (t.includes('麻辣') && !conds.some((c) => c.kind === 'flavor' && c.value === '麻')) conds.push({ kind: 'flavor', value: '麻', hard: false, text: '風味：麻' });
     const fla = [...Object.entries(FLA_SYN), ...[...M.flavors, ...M.intensity, ...M.aromas].map((x) => [x, x])].sort((a, b) => b[0].length - a[0].length);
     fla.forEach(([w, tag]) => {
       const i = t.indexOf(w); if (i < 0 || isUsed(i)) return;
@@ -263,7 +271,8 @@
       case 'category_any': return v.includes(d.category);
       case 'region': return d.region.includes(v);
       case 'include': return v.some((i) => d.ingredients.includes(i));
-      case 'exclude': return !v.some((i) => d.ingredients.includes(i));
+      // 不含：食材清單之外也看名稱（食譜資料不完整時，例：鴨賞的食材沒列鴨肉）；「雞蛋」裡的雞不算
+      case 'exclude': { const nm = d.name.replace(/雞蛋|蛋/g, ''); return !v.some((i) => d.ingredients.includes(i) || (i.length >= 2 && nm.includes(i))) && !(c.text.startsWith('素食') && /[肉雞鴨鵝豬牛羊魚蝦蟹蚵]/.test(nm)); }
       case 'minutes': { const m = T.estMinutes(d); return m == null ? null : m <= v; }
       case 'servings': return d.servings == null ? null : Math.abs(d.servings - v) <= 1;
       case 'kcal': return d.nutrition ? d.nutrition.kcal <= v : null;
