@@ -276,8 +276,10 @@ class Engine:
             return v in tags.get(k, [])
         if k.endswith("_not"):
             return v not in tags.get(k[:-4], []) and v not in d.methods
-        if k == "method":
-            return v in d.methods
+        if k == "method":   # 主要做法，或名稱就寫了（清蒸肉圓、烤玉米、滷肉飯）；只有部分食譜這樣做的不算
+            return d.main_method == v or v in d.name
+        if k == "name_has":
+            return v in d.name
         if k == "difficulty":
             return None if d.difficulty is None else d.difficulty == v
         if k == "dish":
@@ -325,6 +327,11 @@ class Engine:
             if c.kind in ("texture", "flavor", "aroma", "intensity"):
                 tags = (d.tags or {}).get(c.kind, [])
                 total += [1, 0.7, 0.5][tags.index(c.value)] if c.value in tags[:3] else (0.4 if c.value in tags else 0)
+            elif c.kind == "method" and self.check(d, c) is not True:
+                total += 0.3 if c.value in d.methods else 0.0   # 只有部分食譜這樣做
+            elif c.kind == "category_any":
+                k = c.value.index(d.category) if d.category in c.value else -1
+                total += 0.0 if k < 0 else max(0.5, 1 - 0.12 * k)   # 排在前面的分類比較典型
             else:
                 total += 1.0 if self.check(d, c) is True else 0.0
         return total / len(cs)

@@ -23,10 +23,20 @@ CN = {"一": 1, "兩": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七
 CATEGORY_WORDS = {
     "飯": "飯類", "粥": "粥類", "麵": "麵食類", "羹": "羹湯類", "湯": "羹湯類", "火鍋": "鍋物類", "鍋": "鍋物類",
     "炸物": "炸物類", "小菜": "滷味小菜類", "滷味": "滷味小菜類", "熱炒": "台菜熱炒類", "粿": "粿類",
-    "甜點": "甜品冰品類", "甜品": "甜品冰品類", "冰品": "甜品冰品類", "點心": "糕餅類", "糕餅": "糕餅類",
+    "甜點": "甜品冰品類", "甜品": "甜品冰品類", "冰品": "甜品冰品類", "糕餅": "糕餅類", "糕點": "糕餅類",
     "飲料": "飲品類", "手搖": "手搖飲類", "早餐": "早餐類", "早午餐": "西式早午餐", "辦桌": "辦桌菜類",
     "國宴": "國宴菜類", "日式": "日式料理", "韓式": "韓式料理", "泰式": "東南亞料理", "越南": "東南亞料理", "川菜": "中式各地料理",
 }
+# 情境詞：對應到幾個分類（軟條件），排在前面的分類比較典型；第 4 欄是名稱要有的字（例：冰品 → 名稱有「冰」）
+# 網站 docs/assets/app.js 的 SCENES 相同
+SCENES = [
+    (r"夜市", ["炸物類", "煎餅包類", "滷味小菜類", "羹湯類", "手搖飲類"], "夜市小吃", None),
+    (r"下午茶", ["糕餅類", "甜品冰品類"], "下午茶", None),
+    (r"宵夜|消夜", ["滷味小菜類", "羹湯類", "麵食類", "炸物類", "鍋物類"], "宵夜", None),
+    (r"下飯|配飯|配白飯", ["台菜熱炒類", "滷味小菜類"], "下飯菜", None),
+    (r"消暑|解暑|清涼|冰品", ["甜品冰品類", "飲品類", "手搖飲類"], "消暑", "冰"),
+    (r"點心", ["糕餅類", "粿類", "煎餅包類", "甜品冰品類"], "點心", None),
+]
 REGIONS = ["台北", "新北", "基隆", "桃園", "新竹", "台中", "彰化", "南投", "雲林", "嘉義", "台南", "高雄", "屏東",
            "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "蘭嶼", "客家", "眷村", "原住民", "清真"]
 TEXTURE_SYN = {"香脆": "脆", "香酥": "酥", "酥酥": "酥", "酥脆": "脆", "脆脆": "脆", "QQ": "Q彈", "Q": "Q彈", "彈牙": "Q彈", "黏": "黏糯", "糯": "黏糯",
@@ -152,9 +162,23 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
         add("kcal", float(m.group(1)), not _soft_before(t, m.start()), f"每人份 ≤ {m.group(1)} kcal", m.span())
     if re.search(r"低卡|低熱量|減肥|減脂", t):
         add("kcal", 500.0, False, "每人份 ≤ 500 kcal", (0, 0))
+    # 情境詞（夜市、下午茶、宵夜、下飯、消暑、點心）
+    for pat, cats, label, name_has in SCENES:
+        m = re.search(pat, t)
+        if not m or any(s <= m.start() < e for s, e in used):
+            continue
+        # 炸物點心（已講分類）、甜甜的點心（交給甜點規則）不套用「點心」情境
+        if label == "點心" and (any(len(w) > 1 and w in t for w in CATEGORY_WORDS) or re.search(r"甜|糕餅|餅乾|餅干", t)):
+            continue
+        add("category_any", cats, False, f"情境：{label}", m.span())
+        used.extend(x.span() for x in re.finditer(pat, t))   # 同一情境的其他關鍵詞（消暑的「冰品」）也不再拆成食材或分類
+        if name_has:
+            p.conds.append(Cond("name_has", name_has, False, f"名稱有「{name_has}」"))
     # 分類、地區
     for w, cat in CATEGORY_WORDS.items():
         i = t.find(w)
+        if any(c.kind == "category_any" and cat in c.value for c in p.conds):
+            continue   # 已經在情境裡（下午茶甜點的「甜點」）
         if i >= 0 and not any(s <= i < e for s, e in used) and cat not in [c.value for c in p.conds if c.kind == "category"]:
             if w in ("湯", "麵", "飯") and (lx.canon(t[i:i + 2]) is not None
                                           or any(a in t and t.find(a) <= i < t.find(a) + len(a) for a in lx.alias if len(a) >= 2 and w in a)):
@@ -195,6 +219,10 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
             continue
         neg = _neg_before(t, i)
         add(kind + ("_not" if neg else ""), tag, neg, ("不要" + tag) if neg else (("風味：" if kind != "intensity" else "") + tag), (i, i + len(word)))
+    # 「米製、米做的、米食」：所有米（白米、糯米、在來米…），不是只有白米
+    m = re.search(r"米製|米做|米食|米類", t)
+    if m and not any(s <= m.start() < e for s, e in used):
+        add("include", sorted({"米"} | lx.children.get("米", set())), False, "含 米（各種米）", m.span())
     # 食材
     masked = list(t)
     for s, e in used:
@@ -220,7 +248,7 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     other_cat = any(c.kind == "category" and c.value not in ("糕餅類", "甜品冰品類") for c in p.conds)
     if other_cat and "點心" in t and "糕餅" not in t:
         p.conds = [c for c in p.conds if not (c.kind == "category" and c.value == "糕餅類" and not c.hard)]
-    if wants_sweet and not savory and not other_cat and not any(c.kind in ("include", "dish") for c in p.conds):
+    if wants_sweet and not savory and not other_cat and not any(c.kind in ("include", "dish", "category_any") for c in p.conds):
         pref = ["糕餅類"] if biscuit else ["甜品冰品類"] if "湯" in t else ["糕餅類", "甜品冰品類"]
         p.conds = [c for c in p.conds if not (c.kind == "category" and not c.hard)]
         text = "偏甜點、糕餅" if len(pref) > 1 else ("偏糕餅、餅乾" if pref[0] == "糕餅類" else "偏甜湯、甜品")

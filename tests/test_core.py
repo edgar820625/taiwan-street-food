@@ -128,3 +128,13 @@ def test_title_followed_by_other_dish():
     assert not t("土魠魚羹麵", "土魠魚羹") and not t("麻油雞粥", "麻油雞")
     assert t("三杯雞腿", "三杯雞") and t("豆腐菇菇親子丼飯", "親子丼") and t("韓式雜菜粉絲", "韓式雜菜")
     assert t("超簡單三杯鴨", "三杯鴨") and t("三杯鴨（電鍋版）", "三杯鴨")
+
+
+def test_scenes_and_methods():
+    from tsfe.nlqa import parse
+    k = lambda q: [(c.kind, c.text) for c in parse(q).conds]
+    assert ("category_any", "情境：下飯菜") in k("適合配飯的下飯菜") and not any(t == "category" for t, _ in k("適合配飯的下飯菜"))
+    assert ("category_any", "情境：夜市小吃") in k("夜市必吃小吃")
+    assert ("category", "分類：炸物類") in k("酥脆的炸物點心") and ("category_any", "情境：點心") not in k("酥脆的炸物點心")
+    assert ("include", "含 米（各種米）") in k("Q彈的米製點心")
+    assert not any(t == "include" for t, _ in k("夏天消暑的冰品"))
