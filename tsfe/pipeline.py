@@ -136,10 +136,13 @@ def images(con, per_recipe: int = 1, **_):
     import requests
     config.IMG_DIR.mkdir(parents=True, exist_ok=True)
     n = 0
+    known = {r[0] for r in con.execute("SELECT id FROM dish")}
     for path in sorted((config.RAW_DIR / "recipes").glob("D*.json")):
         dish_id = path.stem
+        if dish_id not in known:
+            continue   # 料理已從清單移除
         for r in json.loads(path.read_text(encoding="utf-8")):
-            rid = con.execute("SELECT id FROM recipe WHERE url=?", (r["url"],)).fetchone()
+            rid = con.execute("SELECT id FROM recipe WHERE url=? AND dish_id=?", (r["url"], dish_id)).fetchone()
             if not rid:
                 continue   # 食譜沒被採用（標題對不上料理），照片也不用
             for url in r["images"][:per_recipe]:
@@ -168,7 +171,10 @@ def wiki_photos_db(con, **_):
     if not path.exists():
         return {"photos": 0}
     n = 0
+    known = {r[0] for r in con.execute("SELECT id FROM dish")}
     for dish_id, w in json.loads(path.read_text(encoding="utf-8")).items():
+        if dish_id not in known:
+            continue   # 料理已從清單移除
         # 檔名跟著圖片網址變，換圖時不會沿用舊的下載檔
         dest = config.IMG_DIR / dish_id / ("wiki_" + hashlib.sha1(w["url"].encode()).hexdigest()[:10] + ".jpg")
         rel = str(dest.relative_to(config.ROOT))
