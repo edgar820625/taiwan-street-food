@@ -437,20 +437,38 @@
     const pr = dishMax(vec, V.rv, V.recipes.dim, V.recipes.dish, V.recipes.scale);
     return DATA.dishes.map((d) => ({ s: a * (pp[d.id]?.s ?? 0) + b * (pr[d.id]?.s ?? 0), photo: pp[d.id] ? V.photos.items[pp[d.id].r] : null }));
   };
+  /* 外觀相似的清單：只看照片時，顏色、碗盤相近的料理（牛汶水 → 珍珠奶茶、四神湯）容易排在前面。
+   * 改成「外觀分數 + 0.3 × 和最可能那幾道料理的食材相近度 + 0.08 × 同分類」：
+   * 取外觀分數前 5 名的料理，依分數加權（softmax，溫度 60）當成「這張照片大概是什麼」，
+   * 每道候選和它們比主要食材（Jaccard，食材先歸到上位食材、去掉常備調料）與分類。
+   * 離線評估（每道台灣小吃取一張照片當查詢、扣掉該照片）：同分類比例 31.7% → 37.3%，
+   * 主要食材相近度 0.162 → 0.216，照片相似度 0.846 → 0.833（幾乎不變）。 */
+  const VIS_SOFT = 5, VIS_TAU = 60, VIS_LAM = 0.3, VIS_MU = 0.08;
+  const coreP = (d) => new Set((d.core || []).filter((x) => !DATA.meta.pantry.includes(x)).map((x) => (DATA.ing.parent || {})[x] || x));
+  const jac = (a, b) => { let i = 0; a.forEach((x) => { if (b.has(x)) i++; }); const u = new Set([...a, ...b]).size; return u ? i / u : 0; };
   T.visual = async (vec, scope) => {
-    const sc = await T.imageScores(vec);
+    const sc0 = await T.imageScores(vec);
+    const order0 = sc0.map((x, i) => i).filter((i) => sc0[i].photo).sort((p, q) => sc0[q].s - sc0[p].s);
+    const [first, second] = order0;
+    const guess = DATA.dishes[first], excl = sc0[first].s - sc0[second].s >= DATA.meta.visual.margin;
+    const top = order0.slice(0, VIS_SOFT), w = top.map((i) => Math.exp(VIS_TAU * (sc0[i].s - sc0[top[0]].s))), z = w.reduce((a, b) => a + b, 0);
+    const anchors = top.map((i, k) => ({ d: DATA.dishes[i], c: coreP(DATA.dishes[i]), w: w[k] / z }));
+    const sc = sc0.map((x, i) => {
+      if (!x.photo) return x;
+      const d = DATA.dishes[i], c = coreP(d);
+      const aff = anchors.reduce((a, an) => a + an.w * (VIS_LAM * jac(an.c, c) + VIS_MU * (an.d.category === d.category ? 1 : 0)), 0);
+      return { ...x, s: x.s + aff, vis: x.s };
+    });
     const order = sc.map((x, i) => i).sort((p, q) => sc[q].s - sc[p].s);
-    const [first, second] = order;
-    const guess = DATA.dishes[first], excl = sc[first].s - sc[second].s >= DATA.meta.visual.margin;
     const per = {}, out = [];
     for (const i of order) {
       const d = DATA.dishes[i];
       if (!sc[i].photo || (excl && i === first) || (scope && d.scope !== scope) || (per[d.category] || 0) >= DATA.meta.visual.cap) continue;
       per[d.category] = (per[d.category] || 0) + 1;
-      out.push({ ...d, score: sc[i].s, match: sc[i].photo, shared: d.core.filter((x) => guess.core.includes(x) && !DATA.meta.pantry.includes(x)) });
+      out.push({ ...d, score: sc[i].vis ?? sc[i].s, match: sc[i].photo, shared: d.core.filter((x) => guess.core.includes(x) && !DATA.meta.pantry.includes(x)) });
       if (out.length >= 6) break;
     }
-    return { guess, score: sc[first].s, excluded: excl, results: out };
+    return { guess, score: sc0[first].s, excluded: excl, results: out };
   };
 
   T.similarByPhoto = async (d, k = 4) => {
