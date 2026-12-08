@@ -2,12 +2,12 @@ name: 資料管線
 
 # 在 GitHub 的雲端主機上跑完整資料管線：爬食譜 → 照片 → 營養 → 標註 → CLIP 向量 → 評估 → 更新網站資料。
 # 從 Actions 分頁手動執行，或由每日排程自動執行。爬蟲會接續上次的進度（快取在 actions/cache）。
-# 每日排程（台灣時間 14:00）：先爬清單裡還沒爬過的料理，再重新搜尋 40 道最久沒更新的料理，把新食譜併進來，
+# 每日排程（台灣時間 22:00）：先爬清單裡還沒爬過的料理，再重新搜尋 40 道最久沒更新的料理，把新食譜併進來，
 # 約 12 天輪完全部料理。週日那次另外重建 jina-clip-v2 向量。
 on:
   schedule:
-    - cron: "0 6 * * 1-6"     # 週一～週六 14:00（台灣時間；GitHub 排程用 UTC，04:00 UTC = 台灣 12:00）
-    - cron: "0 6 * * 0"       # 週日 14:00（台灣時間），含 jina 向量
+    - cron: "0 14 * * 1-6"    # 週一～週六 22:00（台灣時間；GitHub 排程用 UTC，14:00 UTC = 台灣 22:00，同一天）
+    - cron: "0 14 * * 0"      # 週日 22:00（台灣時間），含 jina 向量
   workflow_dispatch:
     inputs:
       limit:
@@ -38,7 +38,7 @@ jobs:
     env:
       TSFE_CRAWL_MINUTES: ${{ inputs.crawl_minutes || '150' }}
       REFRESH: ${{ github.event_name == 'schedule' && '40' || inputs.refresh || '0' }}
-      WITH_JINA: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 6 * * 0') || inputs.jina == true }}
+      WITH_JINA: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 14 * * 0') || inputs.jina == true }}
       HF_HOME: ${{ github.workspace }}/.hf
       PYTHONUNBUFFERED: "1"
     steps:
