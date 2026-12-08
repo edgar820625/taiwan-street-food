@@ -25,6 +25,19 @@ def multi_dish_title(title: str) -> bool:
     t = re.sub(r"[\(（【\[].*?[\)）】\]]", "", title or "")
     return len([x for x in re.split(r"[、，,＋+&＆／/]", t) if x.strip()]) >= 2
 
+STAPLE_GROUPS = {"麵條與米製品", "穀物與澱粉"}
+
+
+def variant_title(title: str, d, lx) -> bool:
+    """變化版食譜：標題多了一樣這道菜本來沒有的主食（「泡麵灌湯小籠包」「小籠包披薩」）。"""
+    names = [d.name, *d.aliases]
+    for w, std in lx.alias.items():
+        if len(w) >= 2 and w in title and lx.group.get(std) in STAPLE_GROUPS and std not in d.core \
+                and not any(w in n or std in n for n in names):
+            return True
+    return bool(re.search(r"披薩|pizza|漢堡|三明治|吐司|便當", title, re.I)) and not any(re.search(r"披薩|漢堡|三明治|吐司|便當", n) for n in names)
+
+
 def export() -> dict:
     out = config.ROOT / "docs" / "data"
     out.mkdir(parents=True, exist_ok=True)
@@ -57,11 +70,12 @@ def export() -> dict:
     wiki = json.loads(wiki_path.read_text(encoding="utf-8")) if wiki_path.exists() else {}
     dishes = [{
         "id": d.id, "name": d.name, "category": d.category, "scope": d.scope, "region": d.region,
-        "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "fridge_core": sorted(d.fridge_core), "sauces": sorted(d.sauces - config.PANTRY), "methods": d.methods,
+        "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "ratio": {i: round(x, 2) for i, x in d.ratio.items() if i not in d.core}, "fridge_core": sorted(d.fridge_core), "sauces": sorted(d.sauces - config.PANTRY), "methods": d.methods,
         "main_method": d.main_method, "minutes": d.minutes, "servings": d.servings, "difficulty": d.difficulty,
         "tags": d.tags, "nutrition": d.nutrition, "photo": first_photo.get(d.id) or (wiki.get(d.id) or {}).get("url"), "n_recipes": len(recipes.get(d.id, [])),
     } for d in e.dishes]
     lx = e.lx
+    dish_by_id = {d.id: d for d in e.dishes}
     ingredients = {"alias": lx.alias, "parent": lx.parent, "group": lx.group,
                    "children": {k: sorted(v) for k, v in lx.children.items()}}
     dump = lambda name, obj: (out / name).write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -113,7 +127,10 @@ def export() -> dict:
             # 標題列了好幾道菜的照片（便當、整桌菜）扣分
             tsim = m @ name_vec[name_row[d]] if d in name_row else np.zeros(len(rows_i))
             titles = [(meta_p.get(ids["photo_id"][r], {}).get("title") or (wiki.get(d) or {}).get("file") or "") for r in rows_i]
-            rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles])
+            dd = dish_by_id.get(d)
+            rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim \
+                - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles]) \
+                - config.PHOTO_MAIN_VARIANT_PENALTY * np.array([dd is not None and variant_title(t, dd, lx) for t in titles])
             order = sorted(range(len(rows_i)), key=lambda k: -rank[k])
             for k in order:
                 # 只檢查維基／Openverse 的圖（沒有對應食譜）；Cookpad 食譜照片幾乎都是菜，CLIP 偶爾會把色彩鮮豔的菜誤判

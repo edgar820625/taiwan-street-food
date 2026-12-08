@@ -44,6 +44,15 @@ class Dish:
 
     sauces: set[str] = field(default_factory=set)    # 主要食材裡屬於醬料、調味料的（不必備，但會提示）
     n_recipes: int = 0
+    ratio: dict[str, float] = field(default_factory=dict)   # 食材出現在幾成食譜裡
+
+    def ing_weight(self, i: str) -> float:
+        """含某食材的程度：核心食材或名稱裡有 1；其他依出現在幾成食譜（只在一份變化版食譜出現的很低）。"""
+        if i in self.core or (len(i) >= 2 and any(i in n for n in [self.name, *self.aliases])):
+            return 1.0
+        if i not in self.ingredients:
+            return 0.0
+        return 0.15 + 0.6 * self.ratio.get(i, 0.5)
 
     @property
     def fridge_core(self) -> set[str]:
@@ -153,7 +162,7 @@ class Engine:
     def _load_db(self, con) -> list[Dish]:
         out = []
         for r in con.execute("SELECT * FROM dish"):
-            stats = con.execute("SELECT name, is_core FROM dish_ingredient_stat WHERE dish_id=? ORDER BY ratio DESC", (r["id"],)).fetchall()
+            stats = con.execute("SELECT name, is_core, ratio FROM dish_ingredient_stat WHERE dish_id=? ORDER BY ratio DESC", (r["id"],)).fetchall()
             ings = [s["name"] for s in stats] or split(r["seed_ingredients"])
             core = {s["name"] for s in stats if s["is_core"]} or {
                 i for i in split(r["seed_ingredients"]) if i not in config.PANTRY and self.lx.group.get(i) != "調味料"}
@@ -167,7 +176,8 @@ class Engine:
                             methods, r["main_method"], r["minutes_median"], r["servings_median"], r["difficulty"], tags,
                             dict(n) if n else None, split(r["seed_ingredients"]),
                             {i for i in split(r["seed_ingredients"]) if self.lx.parent.get(i) in SAUCE_PARENTS},
-                            con.execute("SELECT count(*) FROM recipe WHERE dish_id=?", (r["id"],)).fetchone()[0]))
+                            con.execute("SELECT count(*) FROM recipe WHERE dish_id=?", (r["id"],)).fetchone()[0],
+                            {s["name"]: s["ratio"] or 0.0 for s in stats}))
         return out
 
     def _load_vectors(self) -> dict | None:
@@ -238,9 +248,9 @@ class Engine:
             total, got = 0.0, []
             for g in groups:
                 gs = set(g)
-                h = [i for i in d.ingredients if i in gs]
+                h = [i for i in gs if d.ing_weight(i) > 0]
                 got += [i for i in h if i not in got]
-                total += max((1.0 if i in d.core else 0.5 for i in h), default=0.0)
+                total += max((d.ing_weight(i) for i in h), default=0.0)
             scores.append(total / len(groups))
             hits.append(got)
         return np.array(scores, dtype=float), hits
@@ -260,7 +270,7 @@ class Engine:
         if k == "region":
             return v in d.region
         if k == "include":
-            return any(i in d.ingredients for i in v)
+            return any(d.ing_weight(i) > 0 for i in v)
         if k == "exclude":   # 食材清單之外也看名稱（食譜資料不完整時）；「雞蛋」裡的雞不算
             nm = re.sub(r"雞蛋|蛋", "", d.name)
             if c.text.startswith("素食") and re.search(r"[肉雞鴨鵝豬牛羊魚蝦蟹蚵]", nm):

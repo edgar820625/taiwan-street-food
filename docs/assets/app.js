@@ -270,7 +270,7 @@
       case 'category': return d.category === v;
       case 'category_any': return v.includes(d.category);
       case 'region': return d.region.includes(v);
-      case 'include': return v.some((i) => d.ingredients.includes(i));
+      case 'include': return v.some((i) => T.ingWeight(d, i) > 0);
       // 不含：食材清單之外也看名稱（食譜資料不完整時，例：鴨賞的食材沒列鴨肉）；「雞蛋」裡的雞不算
       case 'exclude': { const nm = d.name.replace(/雞蛋|蛋/g, ''); return !v.some((i) => d.ingredients.includes(i) || (i.length >= 2 && nm.includes(i))) && !(c.text.startsWith('素食') && /[肉雞鴨鵝豬牛羊魚蝦蟹蚵]/.test(nm)); }
       case 'minutes': { const m = T.estMinutes(d); return m == null ? null : m <= v; }
@@ -294,6 +294,12 @@
   const VEG_EXTRA = ['仙草', '愛玉子', '愛玉'];
   const VEG_SKIP = ['蒜頭', '蒜', '薑', '辣椒', '香菜', '九層塔', '蔥花'];
   T.vegShare = (d, veg) => { const core = (d.core || []).filter((i) => !VEG_SKIP.includes(i)); return core.length ? core.filter((i) => veg.includes(i)).length / core.length : 0; };
+  // 含某食材的程度：核心食材或名稱裡有 1；其他依出現在幾成食譜（只在一份變化版食譜出現的很低）
+  T.ingWeight = (d, i) => {
+    if ((d.core || []).includes(i) || (i.length >= 2 && [d.name, ...(d.aliases || [])].some((n) => n.includes(i)))) return 1;
+    if (!d.ingredients.includes(i)) return 0;
+    return 0.15 + 0.6 * ((d.ratio || {})[i] ?? 0.5);
+  };
   const softGrade = (d, soft) => {
     const cs = soft.filter((c) => c.kind !== 'dish');
     if (!cs.length) return 0;
@@ -328,8 +334,8 @@
     }));
     // 每個「含某食材」條件算一次：命中核心食材 1、非核心 0.5，取平均（對應 search.py）
     const groups = conds.filter((c) => c.kind === 'include').map((c) => new Set(c.value));
-    const hits = dishes.map((d) => d.ingredients.filter((i) => groups.some((g) => g.has(i))));
-    const sIng = minmax(dishes.map((d) => groups.length ? groups.reduce((s, g) => s + Math.max(0, ...d.ingredients.filter((i) => g.has(i)).map((i) => (d.coreSet.has(i) ? 1 : 0.5))), 0) / groups.length : 0));
+    const hits = dishes.map((d) => [...new Set(groups.flatMap((g) => [...g]))].filter((i) => T.ingWeight(d, i) > 0));
+    const sIng = minmax(dishes.map((d) => groups.length ? groups.reduce((s, g) => s + Math.max(0, ...[...g].map((i) => T.ingWeight(d, i))), 0) / groups.length : 0));
     let hard = conds.filter((c) => c.hard), soft = conds.filter((c) => !c.hard);
     const relaxed = [];
     // 時間、份數、熱量、難易度沒有資料的料理：先只留「確定符合」的；確定符合的不到 3 道，才把資料不足的也算進來

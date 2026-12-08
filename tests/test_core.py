@@ -158,3 +158,15 @@ def test_vegetarian_flavor_words():
 def test_clear_soup_is_light():
     assert analysis.auto_tags("蛤蜊湯", ["蛤蜊", "薑"], "煮滾加入蛤蜊", ["煮"], category="羹湯類")["intensity"] == ["清淡"]
     assert analysis.auto_tags("肉羹", ["豬肉", "太白粉"], "勾芡", ["煮"], category="羹湯類")["intensity"] != ["清淡"]
+
+
+def test_minor_ingredient_and_variant_photo():
+    from types import SimpleNamespace as N
+    from tsfe.export_web import variant_title
+    from tsfe.search import Dish
+    d = Dish("X", "小籠包", "煎餅包類", "台灣小吃", "全台", [], ["豬肉", "泡麵"], {"豬肉"}, ratio={"豬肉": 1.0, "泡麵": 1 / 6})
+    assert d.ing_weight("豬肉") == 1 and 0 < d.ing_weight("泡麵") < 0.3 and d.ing_weight("牛肉") == 0
+    t = Dish("Y", "颱風麵", "麵食類", "台灣小吃", "全台", ["茄汁鯖魚泡麵"], ["麵條"], {"麵條"})
+    assert t.ing_weight("泡麵") == 1   # 別名裡有
+    assert variant_title("泡麵灌湯小籠包", N(name="小籠包", aliases=[], core={"豬肉"}), lx)
+    assert not variant_title("紅燒牛肉麵", N(name="牛肉麵", aliases=[], core={"牛肉", "麵條"}), lx)
