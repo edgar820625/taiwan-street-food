@@ -367,20 +367,50 @@
     VIS = { photos: pj, pv: new Int8Array(pb), recipes: rj, rv: new Int8Array(rb) };
     return VIS;
   };
-  T.embedImage = async (file, onStatus = () => {}) => {
-    if (!CLIP) {
-      onStatus('第一次使用，正在下載 CLIP 模型（約 90 MB）…');
+  /* 模型檔第一次會從網路下載（約 90 MB），transformers.js 會存進瀏覽器快取（Cache Storage「transformers-cache」）；
+   * 之後每次開頁面只是從快取讀出來再初始化，不會重新下載。
+   * 已經有快取時，頁面一打開就先在背景載入，上傳照片時就不用等。 */
+  const CLIP_ID = 'Xenova/clip-vit-base-patch32';
+  let clipLoading = null;
+  T.clipCached = async () => {
+    try {
+      if (!('caches' in window)) return false;
+      const keys = await (await caches.open('transformers-cache')).keys();
+      return keys.some((r) => r.url.includes('clip-vit-base-patch32') && r.url.includes('vision_model'));
+    } catch (e) { return false; }
+  };
+  const loadClip = (onStatus = () => {}) => {
+    if (CLIP) return Promise.resolve(CLIP);
+    if (clipLoading) return clipLoading;
+    clipLoading = (async () => {
+      const cached = await T.clipCached();
+      onStatus(cached ? '正在從瀏覽器快取載入 CLIP 模型（不需重新下載）…' : '第一次使用，正在下載 CLIP 模型（約 90 MB，之後會存在瀏覽器裡）…');
       // 套件從 CDN 載入；第一個 CDN 連不上時換下一個
       let tf = null;
       for (const u of ['https://cdn.jsdelivr.net/npm/@huggingface/transformers@3', 'https://esm.sh/@huggingface/transformers@3', 'https://unpkg.com/@huggingface/transformers@3?module']) {
         try { tf = await import(u); break; } catch (e) { console.warn('載入失敗', u, e); }
       }
-      const id = 'Xenova/clip-vit-base-patch32';
+      // 下載進度：把各檔案已下載／總大小加起來
+      const prog = {};
+      const progress_callback = (e) => {
+        if (cached || e.status !== 'progress' || !e.total) return;
+        prog[e.file] = [e.loaded, e.total];
+        const [l, t] = Object.values(prog).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
+        onStatus(`第一次使用，正在下載 CLIP 模型… ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB（之後會存在瀏覽器裡）`);
+      };
       try {
         if (!tf) throw new Error('transformers.js 無法載入');
-        CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(id), model: await tf.CLIPVisionModelWithProjection.from_pretrained(id, { dtype: 'q8' }) };
-      } catch (e) { const err = new Error('CLIP 模型下載失敗：' + e.message); err.code = 'model'; throw err; }
-    }
+        CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(CLIP_ID, { progress_callback }),
+          model: await tf.CLIPVisionModelWithProjection.from_pretrained(CLIP_ID, { dtype: 'q8', progress_callback }) };
+        return CLIP;
+      } catch (e) { clipLoading = null; const err = new Error('CLIP 模型下載失敗：' + e.message); err.code = 'model'; throw err; }
+    })();
+    return clipLoading;
+  };
+  // 已經下載過（瀏覽器有快取）才在背景預先載入；沒下載過就等使用者真的上傳照片，避免一進頁面就下載 90 MB
+  T.preloadClip = async () => { if (!CLIP && !clipLoading && T.hasPhotos() && !T.api() && await T.clipCached()) loadClip().catch(() => {}); };
+  T.embedImage = async (file, onStatus = () => {}) => {
+    if (!CLIP) await loadClip(onStatus);
     onStatus('正在分析照片…');
     const url = URL.createObjectURL(file);
     const img = await CLIP.tf.RawImage.fromURL(url);
