@@ -62,8 +62,8 @@ class Encoder:
             self._translator = Translator()
         return self._translator(texts)
 
-    def text(self, texts: list[str], batch: int = 32) -> np.ndarray:
-        if self.cfg["translate_query"]:
+    def text(self, texts: list[str], batch: int = 32, translate: bool = True) -> np.ndarray:
+        if self.cfg["translate_query"] and translate:
             texts = self.translate(texts)
         out = []
         with self.torch.no_grad():
@@ -168,6 +168,14 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
         for n, v in zip(need_n, enc.text([f"{n}的特寫照片" for n in need_n])):
             prev_n[n] = v
     np.save(name_vec_file, np.stack([prev_n[n] for n in names]) if names else np.zeros((0, dim), np.float32))
+    # 「是不是食物」的對照文字（英文，不經翻譯），匯出網站時用來排除招牌、店面、街景這類照片
+    concept_file = out / "concepts.json"
+    labels = [c for c, _ in config.PHOTO_CONCEPTS]
+    old = json.loads(concept_file.read_text(encoding="utf-8")) if concept_file.exists() else {}
+    if old.get("labels") != labels or not (out / "concepts.npy").exists():
+        enc = enc or Encoder(key)
+        np.save(out / "concepts.npy", enc.text(labels, translate=False))
+        concept_file.write_text(json.dumps({"labels": labels, "food": [f for _, f in config.PHOTO_CONCEPTS]}, ensure_ascii=False), encoding="utf-8")
     name_file.write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
     (out / "ids.json").write_text(json.dumps({
         "recipe_id": [r["id"] for r in recipes], "recipe_dish": [r["dish_id"] for r in recipes], "recipe_key": rkeys,

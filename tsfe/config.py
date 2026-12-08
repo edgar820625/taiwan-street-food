@@ -52,6 +52,15 @@ PHOTO_OUTLIER_SIM = 0.75       # 照片和同料理其他照片的相似度低�
 PHOTO_OUTLIER_MARGIN = 0.12    # ……而且比中位數低超過這麼多，就不放上網站（初始值）   # 第 1 名比第 2 名高出這麼多才排除自己
 PHOTO_MAIN_TEXT_WEIGHT = 1.0      # 挑主圖：照片和「○○的特寫照片」文字的 CLIP 相似度權重
 PHOTO_MAIN_MULTI_PENALTY = 0.15   # 挑主圖：食譜標題列了好幾道菜（「滷蛋、鯖魚、時蔬便當」）的扣分
+# 照片是不是食物：CLIP 把照片和下面各句比較（softmax，溫度 100），「不是食物」各句的機率加總超過門檻就不放上網站
+PHOTO_CONCEPTS = [
+    ("a photo of food", True), ("a close-up photo of a dish of food", True), ("a bowl of noodles or soup", True),
+    ("a plate of street food", True), ("a drink in a cup", True), ("a dessert or a snack", True), ("raw ingredients for cooking", True),
+    ("a photo of a shop sign", False), ("a storefront of a restaurant", False), ("a street scene", False),
+    ("a group of people", False), ("a portrait of a person", False), ("a building", False), ("a page of text", False),
+    ("a drawing or an illustration", False), ("flowers or plants", False), ("a map", False), ("a logo", False),
+]
+NONFOOD_PROB = 0.6
 
 # ---------------- 食材與營養（初始值）----------------
 CORE_RATIO = 0.5           # 出現在 ≥50% 食譜的食材視為核心食材

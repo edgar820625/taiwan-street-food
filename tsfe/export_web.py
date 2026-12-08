@@ -72,7 +72,7 @@ def export() -> dict:
     # 照片向量（瀏覽器用的 CLIP ViT-B/32）
     # 同一道料理的照片先互相比對：跟其他照片都不像的（例如搜尋混進做法不同的食譜）不放上網站，
     # 剩下的依「最像這道菜」排序，第一張當主圖。
-    n_photos = n_dropped = 0
+    n_photos = n_dropped = n_nonfood = 0
     emb = config.EMB_DIR / config.BROWSER_MODEL
     if has_recipes and (emb / "photo.npy").exists():
         vec = np.load(emb / "photo.npy")
@@ -82,6 +82,19 @@ def export() -> dict:
             "FROM photo LEFT JOIN recipe ON recipe.id=photo.recipe_id")}
         name_vec = np.load(emb / "dish_name.npy") if (emb / "dish_name.npy").exists() else np.zeros((0, vec.shape[1]))
         name_row = {d: i for i, d in enumerate(ids.get("dish_id", []))} if len(name_vec) == len(ids.get("dish_id", [])) else {}
+        # 不是食物的照片（招牌、店面、街景、人物…）：CLIP 和 PHOTO_CONCEPTS 比較
+        nonfood = np.zeros(len(vec), dtype=bool)
+        p_non = np.zeros(len(vec))
+        if (emb / "concepts.npy").exists():
+            cv = np.load(emb / "concepts.npy")
+            is_food = np.array(json.loads((emb / "concepts.json").read_text(encoding="utf-8"))["food"])
+            if cv.shape[1] == vec.shape[1] and len(is_food) == len(cv):
+                logits = 100 * (vec @ cv.T)
+                pr = np.exp(logits - logits.max(1, keepdims=True))
+                pr /= pr.sum(1, keepdims=True)
+                p_non = pr[:, ~is_food].sum(1)
+                nonfood = p_non > config.NONFOOD_PROB
+        nonfood_list = []
         by_dish: dict[str, list[int]] = {}
         for i, d in enumerate(ids["photo_dish"]):
             by_dish.setdefault(d, []).append(i)
@@ -103,6 +116,11 @@ def export() -> dict:
             rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles])
             order = sorted(range(len(rows_i)), key=lambda k: -rank[k])
             for k in order:
+                if nonfood[rows_i[k]]:
+                    p0 = meta_p.get(ids["photo_id"][rows_i[k]], {})
+                    nonfood_list.append((d, p0.get("title") or (wiki.get(d) or {}).get("file") or "", p0.get("url") or "", round(float(p_non[rows_i[k]]), 3)))
+                    n_dropped += 1
+                    continue
                 if not ok[k]:
                     n_dropped += 1
                     continue
@@ -123,9 +141,14 @@ def export() -> dict:
             items.append({"dish": d, "url": p.get("url"), "recipe": p.get("recipe_url") or (wiki.get(d) or {}).get("page")})
         dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32", "items": items})
         dump("gallery.json", gallery)
-        for x in dishes:   # 主圖改用「最像這道菜」的照片
+        for x in dishes:   # 主圖改用「最像這道菜」的照片；照片全被排除的料理不顯示主圖
             if gallery.get(x["id"]):
                 x["photo"] = gallery[x["id"]][0]["url"]
+            elif x["id"] in by_dish:
+                x["photo"] = None
+        # 被判定不是食物的照片列出來，方便人工檢查（看錯的可以調 NONFOOD_PROB）
+        dump("photo_nonfood.json", [{"dish": a, "title": b, "url": c, "p_nonfood": e} for a, b, c, e in sorted(nonfood_list, key=lambda r: -r[3])])
+        n_nonfood = len(nonfood_list)
         dump("dishes.json", dishes)
         n_photos = len(keep_rows)
         rv = np.load(emb / "recipe_text.npy")
@@ -138,7 +161,7 @@ def export() -> dict:
     from .lexicon import PLACES
     meta = {"places": PLACES, "pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
             "intensity": config.INTENSITY, "methods": config.METHODS, "difficulty": config.DIFFICULTY,
-            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped,
+            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped, "photos_nonfood": n_nonfood,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
             "dishes_with_photo": sum(1 for d in dishes if d["photo"]),
