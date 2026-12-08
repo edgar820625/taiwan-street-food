@@ -193,8 +193,10 @@ def parse_recipes(con, **_):
     names = {r["id"]: (r["name"], split(r["aliases"])) for r in con.execute("SELECT id, name, aliases FROM dish")}
     for path in sorted((config.RAW_DIR / "recipes").glob("D*.json")):
         dish_id = path.stem
+        if dish_id not in names:
+            continue   # 料理已從清單移除（例：關廟麵改列為食材），舊的爬取檔不再採用
         for r in json.loads(path.read_text(encoding="utf-8")):
-            if dish_id in names and not analysis.title_relevant(r["title"], *names[dish_id]):
+            if not analysis.title_relevant(r["title"], *names[dish_id]):
                 dropped += 1   # 標題對不上料理（搜尋結果只沾到一兩個字），不採用
                 continue
             if con.execute("SELECT 1 FROM recipe WHERE url=?", (r["url"],)).fetchone():
