@@ -116,7 +116,8 @@ def export() -> dict:
             rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles])
             order = sorted(range(len(rows_i)), key=lambda k: -rank[k])
             for k in order:
-                if nonfood[rows_i[k]]:
+                # 只檢查維基／Openverse 的圖（沒有對應食譜）；Cookpad 食譜照片幾乎都是菜，CLIP 偶爾會把色彩鮮豔的菜誤判
+                if nonfood[rows_i[k]] and meta_p.get(ids["photo_id"][rows_i[k]], {}).get("recipe_id") is None:
                     p0 = meta_p.get(ids["photo_id"][rows_i[k]], {})
                     nonfood_list.append((d, p0.get("title") or (wiki.get(d) or {}).get("file") or "", p0.get("url") or "", round(float(p_non[rows_i[k]]), 3)))
                     n_dropped += 1
