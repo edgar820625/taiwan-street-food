@@ -230,6 +230,33 @@ def _norm_title(s: str) -> str:
     return re.sub(r"\s+", "", s or "").translate(_TITLE_VARIANTS).replace("意大利", "義大利")
 
 
+# 料理名後面緊接著這些字，就是另一道菜：
+#   動物名＋內臟或副產品（三杯鴨「舌」、三杯鴨「血」、滷雞「爪」）；肉的部位（腿、翅、胸）仍算同一道
+#   接著主食（蛤蜊湯「麵」、雞排「飯」、牛肉湯「麵」）
+TITLE_ANIMALS = "雞鴨鵝豬牛羊魚蝦蟹"
+TITLE_OFFAL = "舌血腸肝心胗胃爪掌頭皮骨蛋卵油尾腎肚筋"
+TITLE_STAPLES = "麵飯粥米"   # 不含「粉」：韓式雜菜粉絲、花生糖粉這類仍是同一道菜或配料
+
+
+def _find_all(t: str, n: str):
+    i = t.find(n)
+    while i >= 0:
+        yield i
+        i = t.find(n, i + 1)
+
+
+def _plain_hit(t: str, n: str, i: int) -> bool:
+    """標題 t 在位置 i 出現料理名 n：後面沒有接成另一道菜才算。"""
+    nxt = t[i + len(n): i + len(n) + 1]
+    if not nxt:
+        return True
+    if n[-1] in TITLE_ANIMALS and nxt in TITLE_OFFAL:
+        return False
+    if nxt in TITLE_STAPLES and n[-1] not in TITLE_STAPLES + "丼" and not n.endswith("粉"):   # 親子丼飯＝親子丼
+        return False
+    return True
+
+
 def title_relevant(title: str, name: str, aliases: list[str] | None = None) -> bool:
     """標題含料理名（或別名）即相關；名稱三字以上時，名稱的兩字片段有六成出現在標題也算（如「浮水虱目魚羹」對「浮水魚羹」）。"""
     t = _norm_title(title)
@@ -237,8 +264,11 @@ def title_relevant(title: str, name: str, aliases: list[str] | None = None) -> b
         n = _norm_title(n)
         if not n:
             continue
-        if n in t:
+        hits = list(_find_all(t, n))
+        if any(_plain_hit(t, n, i) for i in hits):
             return True
+        if hits:
+            continue   # 名稱有出現，但後面接成另一道菜（三杯鴨舌），也不用兩字片段放寬
         if len(n) >= 3:
             bg = [n[i:i + 2] for i in range(len(n) - 1)]
             if sum(b in t for b in bg) / len(bg) >= TITLE_BIGRAM_MIN:

@@ -120,3 +120,11 @@ def test_place_inside_ingredient_name():
     from tsfe.nlqa import parse
     c = [(x.kind, x.value) for x in parse("關廟麵可以做什麼").conds]
     assert ("include", ["麵條"]) in c and not any(k == "region" for k, _ in c)
+
+
+def test_title_followed_by_other_dish():
+    from tsfe.analysis import title_relevant as t
+    assert not t("三杯鴨舌", "三杯鴨") and not t("三杯鴨血", "三杯鴨")
+    assert not t("土魠魚羹麵", "土魠魚羹") and not t("麻油雞粥", "麻油雞")
+    assert t("三杯雞腿", "三杯雞") and t("豆腐菇菇親子丼飯", "親子丼") and t("韓式雜菜粉絲", "韓式雜菜")
+    assert t("超簡單三杯鴨", "三杯鴨") and t("三杯鴨（電鍋版）", "三杯鴨")
