@@ -396,6 +396,7 @@
         if (cached || e.status !== 'progress' || !e.total) return;
         prog[e.file] = [e.loaded, e.total];
         const [l, t] = Object.values(prog).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
+        if (t < 1048576) return;   // 還不知道檔案大小時，維持原本的「正在下載」說明
         onStatus(`第一次使用，正在下載 CLIP 模型… ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB（之後會存在瀏覽器裡）`);
       };
       try {
