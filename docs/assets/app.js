@@ -190,7 +190,7 @@
     if (m) add('kcal', +m[1], !soft(m.index), `每人份 ≤ ${m[1]} kcal`, [m.index, m.index + m[0].length]);
     if (/低卡|低熱量|減肥|減脂/.test(t)) add('kcal', 500, false, '每人份 ≤ 500 kcal');
     // 素食（蛋奶素）：排除肉、海鮮與葷料
-    { const m = t.match(/素食|吃素|素的|蔬食|全素|蛋奶素|素料理/); if (m) add('exclude', [...new Set([...Object.keys(DATA.ing.group || {}).filter((n) => MEAT_GROUPS.includes(DATA.ing.group[n])), ...MEAT_EXTRA])], true, '素食（不含肉、海鮮）', [m.index, m.index + m[0].length]); }
+    { const m = t.match(/素食|吃素|素的|蔬食|全素|蛋奶素|素料理/); if (m) { add('exclude', [...new Set([...Object.keys(DATA.ing.group || {}).filter((n) => MEAT_GROUPS.includes(DATA.ing.group[n])), ...MEAT_EXTRA])], true, '素食（不含肉、海鮮）', [m.index, m.index + m[0].length]); conds.push({ kind: 'veg_main', value: [...Object.keys(DATA.ing.group || {}).filter((n) => VEG_GROUPS.includes(DATA.ing.group[n])), ...VEG_EXTRA], hard: false, text: '以蔬菜、豆製品為主' }); } }
     // 情境詞：對應到幾個分類（軟條件），和 tsfe/nlqa.py 的 SCENES 相同
     SCENES.forEach(([re, cats, text, extra]) => {
       const m = t.match(re); if (!m || isUsed(m.index)) return;
@@ -279,6 +279,7 @@
       case 'texture': case 'flavor': case 'aroma': case 'intensity': return (tags[c.kind] || []).includes(v);
       case 'method': return d.main_method === v || d.name.includes(v);   // 主要做法，或名稱就寫了（清蒸肉圓、烤玉米、滷肉飯）
       case 'name_has': return d.name.includes(v);
+      case 'veg_main': return T.vegShare(d, v) >= 0.5;
       case 'difficulty': return d.difficulty == null ? null : d.difficulty === v;
       case 'dish': return d.id === v;
       default:
@@ -288,6 +289,11 @@
   };
 
   /* 軟條件符合程度：口感、風味的標籤依強弱排序，第 1 個標籤 1 分、第 2 個 0.7、第 3 個 0.5；其他條件符合就 1 分 */
+  // 素食加分：主要食材裡蔬菜、菇、豆製品、堅果、水果占多少（蒜、薑、辣椒這類配料不算）
+  const VEG_GROUPS = ['蔬菜', '菇蕈', '豆類與豆製品', '堅果與種子', '水果'];
+  const VEG_EXTRA = ['仙草', '愛玉子', '愛玉'];
+  const VEG_SKIP = ['蒜頭', '蒜', '薑', '辣椒', '香菜', '九層塔', '蔥花'];
+  T.vegShare = (d, veg) => { const core = (d.core || []).filter((i) => !VEG_SKIP.includes(i)); return core.length ? core.filter((i) => veg.includes(i)).length / core.length : 0; };
   const softGrade = (d, soft) => {
     const cs = soft.filter((c) => c.kind !== 'dish');
     if (!cs.length) return 0;
@@ -297,6 +303,7 @@
         return sum + (k < 0 ? 0 : [1, 0.7, 0.5][k] ?? 0.4);
       }
       if (c.kind === 'method' && T.check(d, c) !== true) return sum + (d.methods.includes(c.value) ? 0.3 : 0);   // 只有部分食譜這樣做
+      if (c.kind === 'veg_main') return sum + T.vegShare(d, c.value);   // 主要食材是蔬菜、菇、豆製品的比例
       if (c.kind === 'category_any') { const k = c.value.indexOf(d.category); return sum + (k < 0 ? 0 : Math.max(0.5, 1 - 0.12 * k)); }   // 排在前面的分類比較典型
       return sum + (T.check(d, c) === true ? 1 : 0);
     }, 0) / cs.length;

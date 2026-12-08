@@ -144,6 +144,8 @@ def test_vegetarian_flavor_words():
     p = nlqa.parse("素食可以吃的小吃", lx)
     ex = [c for c in p.conds if c.kind == "exclude"]
     assert ex and ex[0].hard and "豬肉" in ex[0].value and "蝦" in ex[0].value and "雞蛋" not in ex[0].value
+    veg = next(c for c in p.conds if c.kind == "veg_main")
+    assert not veg.hard and nlqa.veg_share({"地瓜葉", "蒜頭"}, veg.value) == 1 and nlqa.veg_share({"糯米", "紅糟"}, veg.value) == 0
     p = nlqa.parse("麻辣重口味", lx)
     got = {(c.kind, c.value) for c in p.conds}
     assert {("flavor", "麻"), ("flavor", "辣"), ("intensity", "濃郁")} <= got

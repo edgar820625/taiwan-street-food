@@ -44,6 +44,17 @@ TEXTURE_SYN = {"香脆": "脆", "香酥": "酥", "酥酥": "酥", "酥脆": "脆
                "嫩": "滑嫩", "綿": "綿密", "嚼勁": "有嚼勁", "爆汁": "多汁", "稠": "濃稠"}
 FLAVOR_SYN = {"甜甜": "甜", "鹹鹹": "鹹", "酸酸": "酸", "辣辣": "辣", "麻辣": "辣", "鮮甜": "鮮",
               "重口味": "濃郁", "口味重": "濃郁", "重鹹": "濃郁", "清爽": "清淡", "爽口": "清淡", "不油膩": "清淡", "口味淡": "清淡"}
+# 素食加分：主要食材裡蔬菜、菇、豆製品、堅果、水果占多少（蒜、薑、辣椒這類配料不算）
+VEG_GROUPS = {"蔬菜", "菇蕈", "豆類與豆製品", "堅果與種子", "水果"}
+VEG_EXTRA = {"仙草", "愛玉子", "愛玉"}
+VEG_SKIP = {"蒜頭", "蒜", "薑", "辣椒", "香菜", "九層塔", "蔥花"}
+
+
+def veg_share(core: list[str], veg) -> float:
+    core = [i for i in core if i not in VEG_SKIP]
+    return sum(i in veg for i in core) / len(core) if core else 0.0
+
+
 # 素食：排除這些大類與葷料（蛋、奶可以，即台灣常見的蛋奶素）
 MEAT_GROUPS = {"豬肉類", "禽肉類", "牛羊肉類", "海鮮水產", "魚漿製品"}
 MEAT_EXTRA = {"叉燒", "培根", "火腿", "肉燥", "肉鬆", "臘腸", "貢丸", "香腸", "豬血糕", "餛飩", "豬油", "糯米腸",
@@ -173,6 +184,8 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     if m:
         meat = sorted({n for n, g in lx.group.items() if g in MEAT_GROUPS} | MEAT_EXTRA)
         add("exclude", meat, True, "素食（不含肉、海鮮）", m.span())
+        veg = sorted({n for n, g in lx.group.items() if g in VEG_GROUPS} | VEG_EXTRA)
+        p.conds.append(Cond("veg_main", veg, False, "以蔬菜、豆製品為主"))
     # 情境詞（夜市、下午茶、宵夜、下飯、消暑、點心）
     for pat, cats, label, name_has in SCENES:
         m = re.search(pat, t)
