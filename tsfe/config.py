@@ -44,6 +44,9 @@ TEXT_MIX = (0.5, 0.5)      # s_text = 0.5*文字對食譜文字 + 0.5*文字對�
 TEXT_CLIP_SHARE = 0.7      # 有向量時，s_text = 0.7*CLIP 分數 + 0.3*字詞分數（初始值）
 JINA_PHOTOS_PER_DISH = 1   # jina-clip-v2 在 CPU 上很慢，照片每道只編碼 1 張；網站用的 CLIP 全部編碼
 IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜文字
+# 外觀相似清單（網站 docs/assets/app.js 的 T.visual 用同樣的值）：外觀分數前 VISUAL_SOFT 名依分數加權（softmax 溫度 VISUAL_TAU），
+# 每道候選加上 VISUAL_LAM × 主要食材相近度 + VISUAL_MU × 同分類
+VISUAL_SOFT, VISUAL_TAU, VISUAL_LAM, VISUAL_MU = 5, 60, 0.3, 0.08
 CANDIDATES = 100           # 進入重排序的候選數
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
 VISUAL_SAME_CATEGORY_CAP = 4
