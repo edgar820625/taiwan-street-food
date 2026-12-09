@@ -175,3 +175,10 @@ def test_minor_ingredient_and_variant_photo():
     assert Engine.check(d, c) is None and Engine.check(t, c) is True
     assert variant_title("泡麵灌湯小籠包", N(name="小籠包", aliases=[], core={"豬肉"}), lx)
     assert not variant_title("紅燒牛肉麵", N(name="牛肉麵", aliases=[], core={"牛肉", "麵條"}), lx)
+
+
+def test_greens_query_and_new_dishes():
+    p = nlqa.parse("炒青菜", lx)
+    veg = next(c for c in p.conds if c.kind == "veg_main")
+    assert "高麗菜" in veg.value and "空心菜" in veg.value and "蒜頭" not in veg.value
+    assert lx.alias.get("芥蘭") == "芥藍" and lx.alias.get("樹子") == "破布子" and lx.group.get("蝦醬") == "調味料"

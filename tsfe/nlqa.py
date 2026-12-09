@@ -186,6 +186,11 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
         add("exclude", meat, True, "素食（不含肉、海鮮）", m.span())
         veg = sorted({n for n, g in lx.group.items() if g in VEG_GROUPS} | VEG_EXTRA)
         p.conds.append(Cond("veg_main", veg, False, "以蔬菜、豆製品為主"))
+    # 青菜、蔬菜：主要食材是蔬菜的排前面（炒高麗菜、燙地瓜葉）
+    m = re.search(r"青菜|蔬菜|時蔬|葉菜", t)
+    if m and not any(c.kind == "veg_main" for c in p.conds):
+        veg = sorted(n for n, g in lx.group.items() if lx.parent.get(n) in ("葉菜", "芽菜", "瓜果") or g == "菇蕈")   # 不含根莖（地瓜、玉米粒以外）與辛香料
+        add("veg_main", veg, False, "以蔬菜為主", m.span())
     # 情境詞（夜市、下午茶、宵夜、下飯、消暑、點心）
     for pat, cats, label, name_has in SCENES:
         m = re.search(pat, t)
