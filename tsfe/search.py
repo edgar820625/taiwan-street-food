@@ -54,6 +54,18 @@ class Dish:
             return 0.0
         return 0.15 + 0.6 * self.ratio.get(i, 0.5)
 
+    def ing_level(self, i: str) -> int:
+        """2 確實含有（主要食材、名稱有、或至少三成食譜用到）；1 只有少數食譜用到；0 沒有。"""
+        w = self.ing_weight(i)
+        if w == 0:
+            return 0
+        return 2 if w == 1 or self.ratio.get(i, 1.0) >= config.INCLUDE_MIN_RATIO else 1
+
+    def minor_note(self, i: str) -> str:
+        n = self.n_recipes
+        k = max(1, round(self.ratio.get(i, 0) * n)) if n else 0
+        return f"少數食譜用到 {i}（{n} 篇中 {k} 篇）" if n else f"少數食譜用到 {i}"
+
     @property
     def fridge_core(self) -> set[str]:
         """冰箱推薦用的必備食材：以人工整理的主要食材為準（食譜統計可能漏掉主角或混進雜訊），
@@ -269,8 +281,9 @@ class Engine:
             return d.category in v
         if k == "region":
             return v in d.region
-        if k == "include":
-            return any(d.ing_weight(i) > 0 for i in v)
+        if k == "include":   # 只有少數食譜用到：無法確定（None），結果太少時才補進來、排在後面
+            lv = max((d.ing_level(i) for i in v), default=0)
+            return True if lv == 2 else None if lv == 1 else False
         if k == "exclude":   # 食材清單之外也看名稱（食譜資料不完整時）；「雞蛋」裡的雞不算
             nm = re.sub(r"雞蛋|蛋", "", d.name)
             if c.text.startswith("素食") and re.search(r"[肉雞鴨鵝豬牛羊魚蝦蟹蚵]", nm):
@@ -327,7 +340,9 @@ class Engine:
         soft_ok = np.array([self.soft_grade(d, soft) for d in self.dishes])
         # 同分時：食譜多（較常見）的優先，再來是清單前面的經典小吃
         tie = np.array([0.02 * min(d.n_recipes, 10) / 10 for d in self.dishes]) - 1e-5 * np.arange(len(self.dishes))
-        score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.3 * soft_ok + tie
+        minor = np.array([sum(1 for c in conds if c.kind == "include" and self.check(d, c) is None) for d in self.dishes])
+        score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.3 * soft_ok + tie \
+            - config.MINOR_INCLUDE_PENALTY * minor   # 只有少數食譜用到該食材的，排在確實含有的後面
         order = [i for i in np.argsort(-score) if keep[i]][:top_k]
         results = [self._explain(i, score, s_text, s_img, s_ing, penalty, hits[i], hard, soft) for i in order]
         return SearchResponse(self._answer(parsed, conds, results, relaxed), parsed.to_dict(), relaxed, results)
@@ -353,7 +368,7 @@ class Engine:
                 total += 1.0 if self.check(d, c) is True else 0.0
         return total / len(cs)
 
-    DATA_KINDS = ("minutes", "servings", "kcal", "difficulty")
+    DATA_KINDS = ("minutes", "servings", "kcal", "difficulty", "include")
 
     def _apply_hard(self, hard: list[nlqa.Cond]) -> np.ndarray:
         """時間、份數、熱量、難易度沒有資料的料理：先只留確定符合的；確定符合的太少，才把資料不足的也算進來。"""
@@ -372,8 +387,10 @@ class Engine:
     def _explain(self, i, score, s_text, s_img, s_ing, penalty, hit, hard, soft) -> DishResult:
         d = self.dishes[i]
         why, warn = [], []
-        if hit:
-            why.append("含有 " + "、".join(hit))
+        strong = [x for x in hit if d.ing_level(x) == 2]
+        if strong:
+            why.append("含有 " + "、".join(strong))
+        why += [d.minor_note(x) for x in hit if d.ing_level(x) == 1 and not strong]
         ok = [c.text for c in hard if self.check(d, c)]
         if ok:
             why.append("符合：" + "、".join(ok))

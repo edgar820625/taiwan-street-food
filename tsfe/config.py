@@ -48,6 +48,8 @@ IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜
 # 每道候選加上 VISUAL_LAM × 主要食材相近度 + VISUAL_MU × 同分類
 VISUAL_SOFT, VISUAL_TAU, VISUAL_LAM, VISUAL_MU = 5, 60, 0.3, 0.08
 CANDIDATES = 100           # 進入重排序的候選數
+INCLUDE_MIN_RATIO = 0.3     # 食材要在至少三成食譜出現（或是主要食材、名稱有）才算「含有」；不到的只在結果太少時補在後面
+MINOR_INCLUDE_PENALTY = 0.5
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
 VISUAL_SAME_CATEGORY_CAP = 4
 VISUAL_EXCLUDE_MARGIN = 0.05

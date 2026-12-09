@@ -270,7 +270,7 @@
       case 'category': return d.category === v;
       case 'category_any': return v.includes(d.category);
       case 'region': return d.region.includes(v);
-      case 'include': return v.some((i) => T.ingWeight(d, i) > 0);
+      case 'include': { const lv = Math.max(0, ...v.map((i) => T.ingLevel(d, i))); return lv === 2 ? true : lv === 1 ? null : false; }   // 只有少數食譜用到：無法確定，結果太少時才補進來
       // 不含：食材清單之外也看名稱（食譜資料不完整時，例：鴨賞的食材沒列鴨肉）；「雞蛋」裡的雞不算
       case 'exclude': { const nm = d.name.replace(/雞蛋|蛋/g, ''); return !v.some((i) => d.ingredients.includes(i) || (i.length >= 2 && nm.includes(i))) && !(c.text.startsWith('素食') && /[肉雞鴨鵝豬牛羊魚蝦蟹蚵]/.test(nm)); }
       case 'minutes': { const m = T.estMinutes(d); return m == null ? null : m <= v; }
@@ -300,6 +300,9 @@
     if (!d.ingredients.includes(i)) return 0;
     return 0.15 + 0.6 * ((d.ratio || {})[i] ?? 0.5);
   };
+  // 2 確實含有（主要食材、名稱有、或至少三成食譜用到）；1 只有少數食譜用到；0 沒有
+  T.ingLevel = (d, i) => { const w = T.ingWeight(d, i); return w === 0 ? 0 : w === 1 || ((d.ratio || {})[i] ?? 1) >= 0.3 ? 2 : 1; };
+  T.minorNote = (d, i) => { const n = d.n_recipes || 0; return n ? `少數食譜用到 ${i}（${n} 篇中 ${Math.max(1, Math.round(((d.ratio || {})[i] || 0) * n))} 篇）` : `少數食譜用到 ${i}`; };
   const softGrade = (d, soft) => {
     const cs = soft.filter((c) => c.kind !== 'dish');
     if (!cs.length) return 0;
@@ -339,7 +342,7 @@
     let hard = conds.filter((c) => c.hard), soft = conds.filter((c) => !c.hard);
     const relaxed = [];
     // 時間、份數、熱量、難易度沒有資料的料理：先只留「確定符合」的；確定符合的不到 3 道，才把資料不足的也算進來
-    const DATA_KINDS = ['minutes', 'servings', 'kcal', 'difficulty'];
+    const DATA_KINDS = ['minutes', 'servings', 'kcal', 'difficulty', 'include'];
     const keepStrict = (strict) => dishes.map((d) => hard.every((c) => { const r = T.check(d, c); return strict && DATA_KINDS.includes(c.kind) ? r === true : r !== false; }));
     const keepOf = () => { const k = keepStrict(true); return k.filter(Boolean).length >= 3 ? k : keepStrict(false); };
     let keep = keepOf();
@@ -347,16 +350,19 @@
     const pen = dishes.map((d) => soft.filter((c) => T.check(d, c) === false).length / (soft.length || 1));
     const score = dishes.map((d, i) => W.text * sText[i] + W.image * sImg[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
       + 0.3 * softGrade(d, soft) + 0.02 * Math.min(d.n_recipes || 0, 10) / 10 - 1e-5 * i
-      - 0.3 * hard.filter((c) => DATA_KINDS.includes(c.kind) && T.check(d, c) == null).length);   // 資料不足、無法確認的排在確定符合的後面
+      - 0.3 * hard.filter((c) => DATA_KINDS.includes(c.kind) && c.kind !== 'include' && T.check(d, c) == null).length
+      - 0.5 * conds.filter((c) => c.kind === 'include' && T.check(d, c) == null).length);   // 只有少數食譜用到該食材的，排在確實含有的後面   // 資料不足、無法確認的排在確定符合的後面
     const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
     const results = order.map((i) => {
       const d = dishes[i], why = [], warn = [];
-      if (hits[i].length) why.push('含有 ' + hits[i].join('、'));
+      const strong = hits[i].filter((x) => T.ingLevel(d, x) === 2);
+      if (strong.length) why.push('含有 ' + strong.join('、'));
+      else hits[i].filter((x) => T.ingLevel(d, x) === 1).forEach((x) => why.push(T.minorNote(d, x)));
       const ok = hard.filter((c) => T.check(d, c) === true).map((c) => c.text);
       if (ok.length) why.push('符合：' + ok.join('、'));
       const softOk = soft.filter((c) => c.kind !== 'dish' && T.check(d, c) === true).map((c) => c.text);
       if (softOk.length) why.push('也符合：' + softOk.join('、'));
-      hard.forEach((c) => { if (DATA_KINDS.includes(c.kind) && T.check(d, c) == null) warn.push(c.text + '：資料不足，無法確認'); });
+      hard.forEach((c) => { if (DATA_KINDS.includes(c.kind) && c.kind !== 'include' && T.check(d, c) == null) warn.push(c.text + '：資料不足，無法確認'); });
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
       if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
@@ -369,6 +375,8 @@
       const ss = conds.filter((c) => !c.hard && c.kind !== 'dish').map((c) => c.text);
       if (ss.length) answer += `，${esc(ss.join('、'))} 的排在前面`;
       answer += '。';
+      const nMinor = results.filter((d) => conds.some((c) => c.kind === 'include' && T.check(d, c) == null)).length;
+      if (nMinor) answer += `其中 ${nMinor} 攤只有少數食譜用到，排在後面。`;
     }
     return { answer, parsed: p, relaxed, results };
   };

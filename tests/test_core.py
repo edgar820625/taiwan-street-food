@@ -168,5 +168,10 @@ def test_minor_ingredient_and_variant_photo():
     assert d.ing_weight("豬肉") == 1 and 0 < d.ing_weight("泡麵") < 0.3 and d.ing_weight("牛肉") == 0
     t = Dish("Y", "颱風麵", "麵食類", "台灣小吃", "全台", ["茄汁鯖魚泡麵"], ["麵條"], {"麵條"})
     assert t.ing_weight("泡麵") == 1   # 別名裡有
+    assert d.ing_level("豬肉") == 2 and d.ing_level("泡麵") == 1 and t.ing_level("泡麵") == 2
+    from tsfe import nlqa as _n
+    c = _n.Cond("include", ["泡麵"], True, "含 泡麵")
+    from tsfe.search import Engine
+    assert Engine.check(d, c) is None and Engine.check(t, c) is True
     assert variant_title("泡麵灌湯小籠包", N(name="小籠包", aliases=[], core={"豬肉"}), lx)
     assert not variant_title("紅燒牛肉麵", N(name="牛肉麵", aliases=[], core={"牛肉", "麵條"}), lx)
