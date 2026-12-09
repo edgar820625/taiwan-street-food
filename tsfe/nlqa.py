@@ -189,7 +189,10 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
     # 青菜、蔬菜：主要食材是蔬菜的排前面（炒高麗菜、燙地瓜葉）
     m = re.search(r"青菜|蔬菜|時蔬|葉菜", t)
     if m and not any(c.kind == "veg_main" for c in p.conds):
-        veg = sorted(n for n, g in lx.group.items() if lx.parent.get(n) in ("葉菜", "芽菜", "瓜果") or g == "菇蕈")   # 不含根莖（地瓜、玉米粒以外）與辛香料
+        # 青菜、葉菜：葉菜與芽菜；蔬菜、時蔬：再加瓜果（玉米、冬瓜除外）與菇；都不含根莖與辛香料
+        greens = m.group() in ("青菜", "葉菜")
+        veg = sorted(n for n, g in lx.group.items() if lx.parent.get(n) in ("葉菜", "芽菜")
+                     or (not greens and (g == "菇蕈" or (lx.parent.get(n) == "瓜果" and n not in ("玉米", "冬瓜")))))
         add("veg_main", veg, False, "以蔬菜為主", m.span())
     # 情境詞（夜市、下午茶、宵夜、下飯、消暑、點心）
     for pat, cats, label, name_has in SCENES:

@@ -192,7 +192,7 @@
     // 素食（蛋奶素）：排除肉、海鮮與葷料
     { const m = t.match(/素食|吃素|素的|蔬食|全素|蛋奶素|素料理/); if (m) { add('exclude', [...new Set([...Object.keys(DATA.ing.group || {}).filter((n) => MEAT_GROUPS.includes(DATA.ing.group[n])), ...MEAT_EXTRA])], true, '素食（不含肉、海鮮）', [m.index, m.index + m[0].length]); conds.push({ kind: 'veg_main', value: [...Object.keys(DATA.ing.group || {}).filter((n) => VEG_GROUPS.includes(DATA.ing.group[n])), ...VEG_EXTRA], hard: false, text: '以蔬菜、豆製品為主' }); } }
     // 青菜、蔬菜：主要食材是蔬菜的排前面（炒高麗菜、燙地瓜葉）
-    { const m = t.match(/青菜|蔬菜|時蔬|葉菜/); if (m && !conds.some((c) => c.kind === 'veg_main')) add('veg_main', Object.keys(DATA.ing.group || {}).filter((n) => ['葉菜', '芽菜', '瓜果'].includes(DATA.ing.parent[n]) || DATA.ing.group[n] === '菇蕈'), false, '以蔬菜為主', [m.index, m.index + m[0].length]); }
+    { const m = t.match(/青菜|蔬菜|時蔬|葉菜/); if (m && !conds.some((c) => c.kind === 'veg_main')) add('veg_main', Object.keys(DATA.ing.group || {}).filter((n) => ['葉菜', '芽菜'].includes(DATA.ing.parent[n]) || (!['青菜', '葉菜'].includes(m[0]) && (DATA.ing.group[n] === '菇蕈' || (DATA.ing.parent[n] === '瓜果' && !['玉米', '冬瓜'].includes(n))))), false, '以蔬菜為主', [m.index, m.index + m[0].length]); }
     // 情境詞：對應到幾個分類（軟條件），和 tsfe/nlqa.py 的 SCENES 相同
     SCENES.forEach(([re, cats, text, extra]) => {
       const m = t.match(re); if (!m || isUsed(m.index)) return;
