@@ -341,11 +341,21 @@ class Engine:
         # 同分時：食譜多（較常見）的優先，再來是清單前面的經典小吃
         tie = np.array([0.02 * min(d.n_recipes, 10) / 10 for d in self.dishes]) - 1e-5 * np.arange(len(self.dishes))
         minor = np.array([sum(1 for c in conds if c.kind == "include" and self.check(d, c) is None) for d in self.dishes])
+        # 料理名稱就有這個食材或它的同義詞：主角就是它（滷豆乾、炸豆乾），排在只是配料的前面；「海鮮」這類大類不算
+        named = np.array([sum(1 for c in conds if c.kind == "include" and len(c.value) <= 3 and any(self._name_has(d, x) for x in c.value)) for d in self.dishes])
         score = w["text"] * s_text + w["image"] * s_img + w["ingredient"] * s_ing - w["penalty"] * penalty + 0.5 * dish_boost + 0.3 * soft_ok + tie \
-            - config.MINOR_INCLUDE_PENALTY * minor   # 只有少數食譜用到該食材的，排在確實含有的後面
+            - config.MINOR_INCLUDE_PENALTY * minor + 0.15 * named   # 只有少數食譜用到該食材的，排在確實含有的後面
         order = [i for i in np.argsort(-score) if keep[i]][:top_k]
         results = [self._explain(i, score, s_text, s_img, s_ing, penalty, hits[i], hard, soft) for i in order]
         return SearchResponse(self._answer(parsed, conds, results, relaxed), parsed.to_dict(), relaxed, results)
+
+    def _name_has(self, d: Dish, i: str) -> bool:
+        if not hasattr(self, "_syn_of"):
+            self._syn_of: dict[str, set[str]] = {}
+            for w, s in self.lx.alias.items():
+                if len(w) >= 2:
+                    self._syn_of.setdefault(s, {s}).add(w)
+        return any(len(w) >= 2 and w in d.name for w in self._syn_of.get(i, {i}))
 
     def soft_grade(self, d: Dish, soft: list[nlqa.Cond]) -> float:
         """軟條件符合程度：口感、風味依標籤強弱（第 1 個 1 分、第 2 個 0.7、第 3 個 0.5），其他條件符合就 1 分。"""

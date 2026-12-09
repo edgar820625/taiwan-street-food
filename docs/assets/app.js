@@ -301,6 +301,12 @@
     return 0.15 + 0.6 * ((d.ratio || {})[i] ?? 0.5);
   };
   // 2 確實含有（主要食材、名稱有、或至少三成食譜用到）；1 只有少數食譜用到；0 沒有
+  // 料理名稱（不含別名）裡就有這個食材或它的同義詞：主角就是它（滷豆乾、炸豆乾），排在只是配料的前面
+  let SYN_OF = null;
+  T.nameHasIng = (d, i) => {
+    if (!SYN_OF) { SYN_OF = {}; Object.entries(DATA.ing.alias || {}).forEach(([w, s]) => { if (w.length >= 2) (SYN_OF[s] = SYN_OF[s] || new Set([s])).add(w); }); }
+    return [...(SYN_OF[i] || [i])].some((w) => w.length >= 2 && d.name.includes(w));
+  };
   T.ingLevel = (d, i) => { const w = T.ingWeight(d, i); return w === 0 ? 0 : w === 1 || ((d.ratio || {})[i] ?? 1) >= 0.3 ? 2 : 1; };
   T.minorNote = (d, i) => { const n = d.n_recipes || 0; return n ? `少數食譜用到 ${i}（${n} 篇中 ${Math.max(1, Math.round(((d.ratio || {})[i] || 0) * n))} 篇）` : `少數食譜用到 ${i}`; };
   const softGrade = (d, soft) => {
@@ -351,7 +357,8 @@
     const score = dishes.map((d, i) => W.text * sText[i] + W.image * sImg[i] + W.ingredient * sIng[i] - W.penalty * pen[i] + (conds.some((c) => c.kind === 'dish' && c.value === d.id) ? 0.5 : 0)
       + 0.3 * softGrade(d, soft) + 0.02 * Math.min(d.n_recipes || 0, 10) / 10 - 1e-5 * i
       - 0.3 * hard.filter((c) => DATA_KINDS.includes(c.kind) && c.kind !== 'include' && T.check(d, c) == null).length
-      - 0.5 * conds.filter((c) => c.kind === 'include' && T.check(d, c) == null).length);   // 只有少數食譜用到該食材的，排在確實含有的後面   // 資料不足、無法確認的排在確定符合的後面
+      - 0.5 * conds.filter((c) => c.kind === 'include' && T.check(d, c) == null).length
+      + 0.15 * conds.filter((c) => c.kind === 'include' && c.value.length <= 3 && c.value.some((x) => T.nameHasIng(d, x))).length);   // 名稱就有這個食材的排前面   // 只有少數食譜用到該食材的，排在確實含有的後面   // 資料不足、無法確認的排在確定符合的後面
     const order = dishes.map((_, i) => i).filter((i) => keep[i]).sort((a, b) => score[b] - score[a]).slice(0, topK);
     const results = order.map((i) => {
       const d = dishes[i], why = [], warn = [];
