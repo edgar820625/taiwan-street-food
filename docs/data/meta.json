@@ -180,13 +180,13 @@
   }
  },
  "from_db": true,
- "photos": 2518,
+ "photos": 2634,
  "photos_dropped": 76,
  "photos_nonfood": 6,
- "dishes_with_recipes": 452,
- "recipes": 2309,
- "dishes_with_nutrition": 392,
- "dishes_with_photo": 480,
+ "dishes_with_recipes": 470,
+ "recipes": 2409,
+ "dishes_with_nutrition": 403,
+ "dishes_with_photo": 498,
  "visual": {
   "cap": 4,
   "margin": 0.05,
