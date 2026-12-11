@@ -392,18 +392,21 @@
   };
 
   /* ---------------- 冰箱食材 ---------------- */
-  T.fridge = (input, usePantry = true, maxMissing = 2) => {
+  // 辛香料（蒜頭、薑、辣椒）：多數家庭常備，可選擇視為已有，不讓炒青菜只因為缺蒜頭就排到「還差一點」
+  T.AROMATICS = ['蒜頭', '薑', '辣椒'];
+  T.fridge = (input, usePantry = true, maxMissing = 2, useAromatics = true) => {
     // 先依逗號、頓號、空白切開，再正規化（正規化會去掉空白，先做會把「雞蛋 番茄」黏成一個詞）
     const words = (Array.isArray(input) ? input : String(input || '').split(/[,，;；、\s　]+/)).map((w) => w.trim()).filter(Boolean);
     const have = new Set(), mapped = [], unknown = [];
     words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (w !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
     const pantry = new Set(DATA.meta.pantry);
     if (usePantry) pantry.forEach((x) => have.add(x));
+    if (useAromatics) T.AROMATICS.forEach((x) => { have.add(x); pantry.add(x); });
     const ready = [], almost = [];
     DATA.dishes.forEach((d) => {
       // 必備食材以人工整理的主要食材為準（fridge_core），只扣掉常備調味料
       const base = d.fridge_core || d.core;
-      const core = base.filter((x) => !(usePantry && pantry.has(x)));
+      const core = base.filter((x) => !((usePantry || T.AROMATICS.includes(x)) && pantry.has(x)));
       if (!core.length) return;
       const missing = core.filter((x) => !have.has(x));
       const got = core.filter((x) => have.has(x));

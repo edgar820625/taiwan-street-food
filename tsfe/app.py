@@ -33,8 +33,8 @@ def do_search(text, image, model):
     return f"### {res.answer}\n\n解析出的條件：{conds or '（無）'}\n\n" + _cards(res.results)
 
 
-def do_fridge(text, pantry):
-    r = eng(config.DEFAULT_MODEL).fridge(text, use_pantry=pantry)
+def do_fridge(text, pantry, aromatics=True):
+    r = eng(config.DEFAULT_MODEL).fridge(text, use_pantry=pantry, use_aromatics=aromatics)
     out = [f"已對應：{'、'.join(r['mapped']) or '—'}"]
     if r["unknown"]:
         out.append(f"無法辨識：{'、'.join(r['unknown'])}")
@@ -64,8 +64,9 @@ def build_ui():
         with gr.Tab("冰箱食材"):
             have = gr.Textbox(label="手動輸入（以「、」分隔）", value="蚵仔、雞蛋、番薯粉、小白菜、麵粉、青蔥")
             pantry = gr.Checkbox(value=True, label="常備食材視為已有：調味料、水、食用油")
+            aromatics = gr.Checkbox(value=True, label="辛香料也視為已有：蒜頭、薑、辣椒")
             out2 = gr.Markdown()
-            gr.Button("推薦料理", variant="primary").click(do_fridge, [have, pantry], out2)
+            gr.Button("推薦料理", variant="primary").click(do_fridge, [have, pantry, aromatics], out2)
         with gr.Tab("外觀相似"):
             img3 = gr.Image(label="料理照片", type="pil")
             scope = gr.Radio(["台灣小吃", "全部"], value="台灣小吃", label="範圍")

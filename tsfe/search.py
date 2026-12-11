@@ -436,7 +436,8 @@ class Engine:
         return head + "。"
 
     # ---------- 冰箱食材 ----------
-    def fridge(self, have_text: str | list[str], use_pantry: bool = True, max_missing: int = 2) -> dict:
+    def fridge(self, have_text: str | list[str], use_pantry: bool = True, max_missing: int = 2,
+               use_aromatics: bool = True) -> dict:
         words = have_text if isinstance(have_text, list) else [w for w in norm(have_text).replace(",", "、").split("、") if w]
         have, mapped, unknown = set(), [], []
         for w in words:
@@ -449,13 +450,15 @@ class Engine:
                 unknown.append(w)
         if use_pantry:
             have |= config.PANTRY
+        skip = config.AROMATICS if use_aromatics else set()   # 辛香料（蒜頭、薑、辣椒）視為已有
+        have |= skip
         ready, almost = [], []
         for d in self.dishes:
-            core = d.fridge_core if use_pantry else set(d.seed or d.ingredients)
+            core = (d.fridge_core if use_pantry else set(d.seed or d.ingredients)) - skip
             if not core:
                 continue
             missing = sorted(core - have)
-            got = [i for i in (d.seed or d.ingredients) if i in have and i not in config.PANTRY]
+            got = [i for i in (d.seed or d.ingredients) if i in have and i not in config.PANTRY and i not in skip]
             if not got:
                 continue
             item = {"id": d.id, "name": d.name, "category": d.category, "have": got, "missing": missing,
@@ -466,7 +469,7 @@ class Engine:
                 almost.append(item)
         ready.sort(key=lambda x: (-len(x["have"]), -x["coverage"]))
         almost.sort(key=lambda x: (len(x["missing"]), -x["coverage"]))
-        return {"have": sorted(have - config.PANTRY), "mapped": mapped, "unknown": unknown, "ready": ready, "almost": almost}
+        return {"have": sorted(have - config.PANTRY - skip), "mapped": mapped, "unknown": unknown, "ready": ready, "almost": almost}
 
     # ---------- 外觀相似 ----------
     def visual(self, image, scope: str | None = "台灣小吃", top_k: int = 6) -> dict:

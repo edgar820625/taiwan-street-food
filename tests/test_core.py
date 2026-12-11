@@ -182,3 +182,10 @@ def test_greens_query_and_new_dishes():
     veg = next(c for c in p.conds if c.kind == "veg_main")
     assert "高麗菜" in veg.value and "空心菜" in veg.value and "蒜頭" not in veg.value
     assert lx.alias.get("芥蘭") == "芥藍" and lx.alias.get("樹子") == "破布子" and lx.group.get("蝦醬") == "調味料"
+
+
+def test_fridge_aromatics():
+    from tsfe.search import Engine
+    e = Engine(None)
+    assert "清炒小白菜" in [x["name"] for x in e.fridge("小白菜")["ready"]]
+    assert "清炒小白菜" not in [x["name"] for x in e.fridge("小白菜", use_aromatics=False)["ready"]]
