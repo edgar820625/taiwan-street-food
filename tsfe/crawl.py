@@ -169,7 +169,8 @@ def search_links(f: Fetcher, src: Source, query: str, limit: int, fresh: bool = 
     return out
 
 
-def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int, fresh: bool = False) -> list[RawRecipe]:
+def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_source: int, fresh: bool = False,
+                 category: str | None = None) -> list[RawRecipe]:
     """用料理名（和前兩個別名）搜尋，逐一打開搜尋結果，只留標題對得上料理的食譜。
     搜尋結果前面常混著只沾到一兩個字的食譜（搜「豬油拌飯」先出現「麻油豬湯飯」），
     所以會往後多看幾份，最多打開 per_source × CRAWL_FETCH_FACTOR 份。"""
@@ -184,7 +185,7 @@ def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_sou
         opened += 1
         html = f.get(u)
         r = parse_jsonld(html, src.key, u) if html else None
-        if r and r.ingredients and title_relevant(r.title, name, aliases):
+        if r and r.ingredients and title_relevant(r.title, name, aliases, category):
             got.append(r)
     return got
 
@@ -192,12 +193,13 @@ def crawl_source(f: Fetcher, src: Source, name: str, aliases: list[str], per_sou
 _fetchers: dict[str, Fetcher] = {}
 
 
-def crawl_dish(_f: Fetcher | None, name: str, aliases: list[str], per_source: int, fresh: bool = False) -> list[RawRecipe]:
+def crawl_dish(_f: Fetcher | None, name: str, aliases: list[str], per_source: int, fresh: bool = False,
+               category: str | None = None) -> list[RawRecipe]:
     """各網站同時進行（每個網站各自限速），同一網站內仍依序請求。"""
     from concurrent.futures import ThreadPoolExecutor
     srcs = [s for s in SOURCES if s.enabled]
     for s in srcs:
         _fetchers.setdefault(s.key, Fetcher())
     with ThreadPoolExecutor(len(srcs)) as ex:
-        parts = ex.map(lambda s: crawl_source(_fetchers[s.key], s, name, aliases, per_source, fresh), srcs)
+        parts = ex.map(lambda s: crawl_source(_fetchers[s.key], s, name, aliases, per_source, fresh, category), srcs)
     return [r for p in parts for r in p]

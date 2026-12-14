@@ -73,7 +73,7 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
     from .crawl import SOURCES, crawl_dish
     raw_dir = config.RAW_DIR / "recipes"
     raw_dir.mkdir(parents=True, exist_ok=True)
-    q = "SELECT id, name, aliases FROM dish" + (" WHERE id=?" if only else "") + " ORDER BY id"
+    q = "SELECT id, name, aliases, category FROM dish" + (" WHERE id=?" if only else "") + " ORDER BY id"
     dishes = con.execute(q, (only,) if only else ()).fetchall()[: limit or None]
     minutes = os.environ.get("TSFE_CRAWL_MINUTES")
     deadline = _t.time() + float(minutes) * 60 if minutes else None
@@ -94,7 +94,7 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
             continue
         old = json.loads(p.read_text(encoding="utf-8"))
         names = split(d["aliases"])
-        if any(analysis.title_relevant(r["title"], d["name"], names) for r in old):
+        if any(analysis.title_relevant(r["title"], d["name"], names, d["category"]) for r in old):
             continue
         # 檔案裡還留著舊的不相關食譜 → 從沒用新規則搜過，馬上重搜；
         # 已經是空的（新規則搜過但沒找到）→ 隔 CRAWL_RETRY_EMPTY_DAYS 天再試
@@ -116,12 +116,12 @@ def crawl(con, limit: int | None = None, only: str | None = None, refresh: int =
             break
         out = raw_dir / f"{d['id']}.json"
         old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
-        got = [r.__dict__ for r in crawl_dish(None, d["name"], split(d["aliases"]), per, fresh=fresh)]
+        got = [r.__dict__ for r in crawl_dish(None, d["name"], split(d["aliases"]), per, fresh=fresh, category=d["category"])]
         seen = {r["url"] for r in old}
         names = split(d["aliases"])
         added = [r for r in got if r["url"] not in seen]
         # 標題對不上料理的食譜不佔名額（舊資料裡的也一併清掉）
-        merged = [r for r in added + old if analysis.title_relevant(r["title"], d["name"], names)][: config.CRAWL_KEEP_PER_DISH]
+        merged = [r for r in added + old if analysis.title_relevant(r["title"], d["name"], names, d["category"])][: config.CRAWL_KEEP_PER_DISH]
         out.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         os.utime(out)   # 記錄這次更新時間，讓每日更新輪流處理不同料理
         searched[d["id"]] = "、".join([d["name"], *split(d["aliases"])])
@@ -196,7 +196,7 @@ def wiki_photos_db(con, **_):
 def parse_recipes(con, **_):
     lx = load()
     n = dropped = 0
-    names = {r["id"]: (r["name"], split(r["aliases"])) for r in con.execute("SELECT id, name, aliases FROM dish")}
+    names = {r["id"]: (r["name"], split(r["aliases"]), r["category"]) for r in con.execute("SELECT id, name, aliases, category FROM dish")}
     for path in sorted((config.RAW_DIR / "recipes").glob("D*.json")):
         dish_id = path.stem
         if dish_id not in names:

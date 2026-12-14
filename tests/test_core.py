@@ -189,3 +189,13 @@ def test_fridge_aromatics():
     e = Engine(None)
     assert "清炒小白菜" in [x["name"] for x in e.fridge("小白菜")["ready"]]
     assert "清炒小白菜" not in [x["name"] for x in e.fridge("小白菜", use_aromatics=False)["ready"]]
+
+
+def test_drink_title_rejects_food():
+    ta = analysis.title_relevant
+    assert not ta("ㄚ曼達的廚房~珍珠奶茶烏龍麵", "烏龍拿鐵", ["烏龍奶茶"], "手搖飲類")
+    assert not ta("3點1刻 紅烏龍拿鐵年糕麵包", "烏龍拿鐵", [], "手搖飲類")
+    assert ta("烏龍奶茶/拿鐵", "烏龍拿鐵", ["烏龍奶茶"], "手搖飲類")
+    assert ta("壓力鍋 仙草茶", "仙草茶", [], "飲品類") and ta("蛋白杏仁茶配湯圓", "杏仁茶", [], "飲品類")
+    assert ta("古早味麵茶", "麵茶", [], "飲品類")
+    assert ta("紅烏龍拿鐵年糕麵包", "烏龍拿鐵")   # 非飲料不套用（沒給分類）

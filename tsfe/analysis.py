@@ -261,9 +261,19 @@ def _plain_hit(t: str, n: str, i: int) -> bool:
     return True
 
 
-def title_relevant(title: str, name: str, aliases: list[str] | None = None) -> bool:
-    """標題含料理名（或別名）即相關；名稱三字以上時，名稱的兩字片段有六成出現在標題也算（如「浮水虱目魚羹」對「浮水魚羹」）。"""
+DRINK_CATS = ("飲品類", "手搖飲類")
+# 飲料的食譜標題出現這些字，做的是吃的東西（珍珠奶茶烏龍麵、烏龍拿鐵年糕麵包、奶茶布丁），不是飲料本身
+DRINK_NOT_RE = re.compile(r"麵(?!茶)|飯|粥|麵包|蛋糕|吐司|餅|糕|布丁|果凍|奶凍|冰淇淋|雪糕|冰棒|酥|塔|派|捲|饅頭|司康|瑪芬|貝果|湯圓|豆花")   # 不含「鍋」：電鍋、壓力鍋是器具
+
+
+def title_relevant(title: str, name: str, aliases: list[str] | None = None, category: str | None = None) -> bool:
+    """標題含料理名（或別名）即相關；名稱三字以上時，名稱的兩字片段有六成出現在標題也算（如「浮水虱目魚羹」對「浮水魚羹」）。
+    飲料（category 是飲品類、手搖飲類）的標題若出現名稱裡沒有的食物字（麵、麵包、蛋糕…），做的是吃的東西，不算。"""
     t = _norm_title(title)
+    if category in DRINK_CATS:
+        names = "".join(_norm_title(n) for n in [name, *(aliases or [])])
+        if any(m.group() not in names and not t[:m.start()].endswith(("配", "佐", "搭")) for m in DRINK_NOT_RE.finditer(t)):
+            return False
     for n in [name, *(aliases or [])]:
         n = _norm_title(n)
         if not n:
