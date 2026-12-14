@@ -263,7 +263,7 @@ def _plain_hit(t: str, n: str, i: int) -> bool:
 
 DRINK_CATS = ("飲品類", "手搖飲類")
 # 飲料的食譜標題出現這些字，做的是吃的東西（珍珠奶茶烏龍麵、烏龍拿鐵年糕麵包、奶茶布丁），不是飲料本身
-DRINK_NOT_RE = re.compile(r"麵(?!茶)|飯|粥|麵包|蛋糕|吐司|餅|糕|布丁|凍|沙拉|魚|雞(?!尾)|冰淇淋|雪糕|冰棒|酥|塔|派|捲|饅頭|司康|瑪芬|貝果|湯圓|豆花")   # 不含「鍋」：電鍋、壓力鍋是器具
+DRINK_NOT_RE = re.compile(r"麵(?!茶)|飯|粥|麵包|蛋糕|吐司|餅|糕|布丁|凍|沙拉|魚|雞(?!尾)|鴨|湯|漬|醃|冰淇淋|雪糕|冰棒|酥|塔|派|捲|饅頭|司康|瑪芬|貝果|湯圓|豆花")   # 不含「鍋」：電鍋、壓力鍋是器具
 
 
 def title_relevant(title: str, name: str, aliases: list[str] | None = None, category: str | None = None) -> bool:
