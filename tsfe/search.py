@@ -488,7 +488,7 @@ class Engine:
         out = []
         for i in order:
             d = self.dishes[i]
-            if exclude_self and i == first:
+            if i == first:   # 最可能的料理已經單獨顯示，不再列進相似清單
                 continue
             if scope and d.scope != scope:
                 continue

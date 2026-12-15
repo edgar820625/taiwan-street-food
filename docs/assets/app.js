@@ -531,6 +531,7 @@
     const sc0 = await T.imageScores(vec);
     const order0 = sc0.map((x, i) => i).filter((i) => sc0[i].photo).sort((p, q) => sc0[q].s - sc0[p].s);
     const [first, second] = order0;
+    // 最可能的料理單獨顯示、不列進相似清單；excl（有把握）＝第 1 名比第 2 名高出 margin 以上
     const guess = DATA.dishes[first], excl = sc0[first].s - sc0[second].s >= DATA.meta.visual.margin;
     const top = order0.slice(0, VIS_SOFT), w = top.map((i) => Math.exp(VIS_TAU * (sc0[i].s - sc0[top[0]].s))), z = w.reduce((a, b) => a + b, 0);
     const anchors = top.map((i, k) => ({ d: DATA.dishes[i], c: coreP(DATA.dishes[i]), w: w[k] / z }));
@@ -544,7 +545,7 @@
     const per = {}, out = [];
     for (const i of order) {
       const d = DATA.dishes[i];
-      if (!sc[i].photo || (excl && i === first) || (scope && d.scope !== scope) || (per[d.category] || 0) >= DATA.meta.visual.cap) continue;
+      if (!sc[i].photo || i === first || (scope && d.scope !== scope) || (per[d.category] || 0) >= DATA.meta.visual.cap) continue;
       per[d.category] = (per[d.category] || 0) + 1;
       out.push({ ...d, score: sc[i].vis ?? sc[i].s, match: sc[i].photo, shared: d.core.filter((x) => guess.core.includes(x) && !DATA.meta.pantry.includes(x)) });
       if (out.length >= 6) break;

@@ -47,7 +47,7 @@ def do_visual(image, scope, model):
     if image is None:
         return "請上傳一張料理照片"
     r = eng(model).visual(image, scope=None if scope == "全部" else scope)
-    head = f"### 這可能是：{r['guess']['name']}\n" + ("（已排除它本身）" if r["excluded_self"] else "")
+    head = f"### 這可能是：{r['guess']['name']}\n" + ("" if r["excluded_self"] else "（第 1、2 名分數接近，也可能是下面的料理）")
     return head + "\n" + "\n".join(f"- **{x['name']}**（{x['category']}）共有食材：{'、'.join(x['shared']) or '—'}" for x in r["results"])
 
 
