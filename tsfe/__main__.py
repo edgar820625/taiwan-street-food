@@ -87,8 +87,10 @@ def main(argv=None):
         from .nutri_fetch import automap
         print(automap())
     elif a.cmd == "wiki-images":
-        from .wiki_images import fetch_all
+        from .wiki_images import fetch_all, fetch_extra
         print(fetch_all(a.limit, a.redo))
+        if not a.limit:
+            print(fetch_extra())   # 照片太少的料理多補幾張
     elif a.cmd == "discover":
         from .discover import discover, write_proposal
         res = discover(a.max)

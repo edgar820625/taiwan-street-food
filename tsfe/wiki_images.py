@@ -28,6 +28,7 @@ from . import config
 API_ZH = "https://zh.wikipedia.org/w/api.php"
 API_COMMONS = "https://commons.wikimedia.org/w/api.php"
 OUT = config.ROOT / "docs" / "data" / "wiki_photos.json"
+EXTRA = config.ROOT / "docs" / "data" / "wiki_extra.json"   # 照片太少的料理另外補的自由授權照片
 BAD = re.compile(r"(map|logo|icon|flag|seal|location|diagram|\.svg|\.gif|\.tif|地圖|標誌|位置|示意)", re.I)
 # 檔名看得出是店面、招牌、街景、活動照（不是料理本身）；Panoramio 是地點照片分享網站，幾乎都是街景店面
 SCENE = re.compile(r"(shop ?sign|storefront|\bstore\b|panoramio|店面|店一景|一景|攤車位|接見|招牌(?!菜))", re.I)
@@ -254,3 +255,104 @@ def fetch_all(limit: int | None = None, redo: bool = False) -> dict:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"dishes": len(dishes), "with_photo": len(found), "tried_this_run": tried}
+
+
+def _ov_license(x: dict) -> str:
+    lic = (x.get("license") or "").upper()
+    return "CC0" if lic == "CC0" else "公眾領域" if lic in ("PDM", "PD") else f"CC {lic} {x.get('license_version') or ''}".strip()
+
+
+def commons_search_all(s, query: str, must: list[str], k: int) -> list[str]:
+    """和 commons_search 相同的檔名檢查，但回傳最多 k 個檔名。"""
+    data = _get(s, API_COMMONS, action="query", list="search", srsearch=f'"{query}" filetype:bitmap', srnamespace=6, srlimit=30)
+    keys = [_n(m) for m in must if len(m) >= 2]
+    out = []
+    for hit in data.get("query", {}).get("search", []):
+        t = hit["title"]
+        if re.search(r"\.(jpe?g|png|webp)$", t, re.I) and not bad_image(t) and any(k_ in _n(t) for k_ in keys):
+            out.append(t.removeprefix("File:"))
+            if len(out) >= k:
+                break
+    return out
+
+
+def openverse_search_all(s, names: list[str], k: int) -> list[dict] | None:
+    """和 openverse_search 相同的標題檢查，但回傳最多 k 張；達到次數上限回傳 None。"""
+    keys = [_n(m) for m in names if len(_n(m)) >= 2]
+    out, seen = [], set()
+    for q in names[:2]:
+        try:
+            r = s.get(API_OPENVERSE, params={"q": q, "page_size": 30, "mature": "false"}, timeout=30)
+            if r.status_code == 429:
+                print("[openverse] 達到次數上限，這次先停")
+                return None
+            r.raise_for_status()
+            time.sleep(1.0)
+        except Exception as e:
+            print("[openverse]", e)
+            continue
+        for x in r.json().get("results", []):
+            title, url = x.get("title") or "", x.get("url") or ""
+            if url in seen or not ov_title_ok(title, keys) or bad_image(title, url) \
+                    or min(x.get("width") or 999, x.get("height") or 999) < 300:
+                continue
+            seen.add(url)
+            out.append({"url": url, "file": title, "file_page": x.get("foreign_landing_url"), "page": x.get("foreign_landing_url"),
+                        "author": (x.get("creator") or "未標示")[:120], "license": _ov_license(x),
+                        "source": f"Openverse／{x.get('source') or x.get('provider') or ''}".rstrip("／"), "via": "openverse"})
+            if len(out) >= k:
+                return out
+    return out
+
+
+def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
+    """照片少於 target 張的料理，到維基共享資源與 Openverse 多找幾張（同樣的檔名／標題檢查），寫進 wiki_extra.json。
+    找過但還是不夠的料理，retry_days 天內不再重找。"""
+    import datetime as dt
+    target = target or config.PHOTO_TARGET
+    s = _session()
+    extra = json.loads(EXTRA.read_text(encoding="utf-8")) if EXTRA.exists() else {}
+    tried = extra.pop("_tried", {})
+    main = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    gal_p = config.ROOT / "docs" / "data" / "gallery.json"
+    gallery = json.loads(gal_p.read_text(encoding="utf-8")) if gal_p.exists() else {}
+    today = dt.date.today()
+    with open(config.SEED_DIR / "dishes.csv", encoding="utf-8") as f:
+        dishes = list(csv.DictReader(f))
+    added = searched = 0
+    ov_ok = True
+    for d in dishes:
+        have = len(gallery.get(d["id"], []))
+        if have >= target:
+            continue
+        last = tried.get(d["id"])
+        if last and (today - dt.date.fromisoformat(last)).days < retry_days:
+            continue
+        searched += 1
+        names = [d["name"]] + [a for a in d["aliases"].split("、") if a]
+        used = {g.get("url") for g in gallery.get(d["id"], [])} | {(main.get(d["id"]) or {}).get("url")} | {x["url"] for x in extra.get(d["id"], [])}
+        need = target - have
+        got: list[dict] = []
+        for q in names[:3]:
+            for fname in commons_search_all(s, q, names, need * 2):
+                info = file_info(s, fname)
+                if info and info["url"] and info["url"] not in used:
+                    used.add(info["url"])
+                    got.append({"file": fname, "page": info["file_page"], "via": "commons", "source": "維基共享資源", **info})
+                if len(got) >= need:
+                    break
+            if len(got) >= need:
+                break
+        if len(got) < need and ov_ok:
+            ov = openverse_search_all(s, names, need * 2)
+            if ov is None:
+                ov_ok = False
+            else:
+                got += [x for x in ov if x["url"] not in used][: need - len(got)]
+        if got:
+            extra.setdefault(d["id"], []).extend({"name": d["name"], **x} for x in got)
+            added += len(got)
+            print(f"{d['id']} {d['name']}：原有 {have} 張，補 {len(got)} 張")
+        tried[d["id"]] = today.isoformat()
+    EXTRA.write_text(json.dumps({**extra, "_tried": tried}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"searched": searched, "added": added, "dishes_with_extra": len(extra)}

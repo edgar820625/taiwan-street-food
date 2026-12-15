@@ -38,6 +38,19 @@ def variant_title(title: str, d, lx) -> bool:
     return bool(re.search(r"披薩|pizza|漢堡|三明治|吐司|便當", title, re.I)) and not any(re.search(r"披薩|漢堡|三明治|吐司|便當", n) for n in names)
 
 
+# 標題裡的「另一種吃法」字樣（三明治、炒飯、便當…）：和其他料理名稱一起用來判斷照片是不是別道菜
+OTHER_FORM = re.compile(r"三明治|吐司|漢堡|便當|炒飯|炒麵|麵包|蛋糕|餅乾|濃湯|沙拉|披薩|焗")
+
+
+def other_food_in_title(title: str, own: list[str], all_names: list[str]) -> list[str]:
+    """標題扣掉這道料理的名稱／別名後，還出現的其他料理名稱或吃法字樣。"""
+    t = re.sub(r"\s+", "", title or "")
+    for n in sorted(own, key=len, reverse=True):
+        t = t.replace(n, "")
+    hits = [w for w in all_names if w in t and not any(w in n for n in own)]
+    return hits or OTHER_FORM.findall(t)
+
+
 def export() -> dict:
     out = config.ROOT / "docs" / "data"
     out.mkdir(parents=True, exist_ok=True)
@@ -68,6 +81,11 @@ def export() -> dict:
 
     wiki_path = out / "wiki_photos.json"
     wiki = json.loads(wiki_path.read_text(encoding="utf-8")) if wiki_path.exists() else {}
+    # 自由授權照片的出處，依圖片網址查（每道料理的主要維基圖片＋照片太少時補的照片）
+    extra_path = out / "wiki_extra.json"
+    extra = json.loads(extra_path.read_text(encoding="utf-8")) if extra_path.exists() else {}
+    free_by_url = {w["url"]: w for w in wiki.values() if w.get("url")}
+    free_by_url.update({w["url"]: w for k, ws in extra.items() if not k.startswith("_") for w in ws if w.get("url")})
     dishes = [{
         "id": d.id, "name": d.name, "category": d.category, "scope": d.scope, "region": d.region,
         "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "ratio": {i: round(x, 2) for i, x in d.ratio.items() if i not in d.core}, "fridge_core": sorted(d.fridge_core), "sauces": sorted(d.sauces - config.PANTRY), "methods": d.methods,
@@ -86,7 +104,7 @@ def export() -> dict:
     # 照片向量（瀏覽器用的 CLIP ViT-B/32）
     # 同一道料理的照片先互相比對：跟其他照片都不像的（例如搜尋混進做法不同的食譜）不放上網站，
     # 剩下的依「最像這道菜」排序，第一張當主圖。
-    n_photos = n_dropped = n_nonfood = 0
+    n_photos = n_dropped = n_nonfood = n_mislabel = 0
     emb = config.EMB_DIR / config.BROWSER_MODEL
     if has_recipes and (emb / "photo.npy").exists():
         vec = np.load(emb / "photo.npy")
@@ -112,6 +130,42 @@ def export() -> dict:
         by_dish: dict[str, list[int]] = {}
         for i, d in enumerate(ids["photo_dish"]):
             by_dish.setdefault(d, []).append(i)
+        # 放錯料理的照片：和另一道料理的平均照片比自己這道的平均照片像得多（差 PHOTO_MISLABEL_GAP 以上），
+        # 而且標題提到別道菜或別種吃法（「香腸炒飯」放在香腸、「炸排骨吐司四季豆三明治」放在炸四季豆）。
+        # 只看外觀會誤刪本來就長得像的飲料，只看標題會誤刪「芋圓紅豆湯」這類仍以本道為主的照片，所以兩個條件都要成立。
+        def ptitle(r):
+            p0 = meta_p.get(ids["photo_id"][r], {})
+            return p0.get("title") or free_by_url.get(p0.get("url"), {}).get("file") or ""
+        own_names = {x.id: [x.name, *x.aliases] for x in e.dishes}
+        all_names = sorted({n for v in own_names.values() for n in v if len(n) >= 2}, key=len, reverse=True)
+        cols = sorted(by_dish)
+        col_of = {x: k for k, x in enumerate(cols)}
+        pcol = np.array([col_of[x] for x in ids["photo_dish"]])
+        use = ~nonfood
+        S = np.zeros((len(cols), vec.shape[1]), np.float32)
+        np.add.at(S, pcol[use], vec[use])
+        cnt = np.bincount(pcol[use], minlength=len(cols))
+        M = S / np.clip(np.linalg.norm(S, axis=1, keepdims=True), 1e-9, None)
+        mislabel = np.zeros(len(vec), dtype=bool)
+        mislabel_list = []
+        for r in range(len(vec)):
+            own = pcol[r]
+            if not use[r] or cnt[own] < 2:
+                continue
+            s = M @ vec[r]
+            mine = S[own] - vec[r]   # 扣掉這張照片本身
+            s[own] = float(mine @ vec[r]) / max(float(np.linalg.norm(mine)), 1e-9)
+            s[cnt == 0] = -9
+            top = int(np.argmax(s))
+            if top == own or s[top] - s[own] < config.PHOTO_MISLABEL_GAP:
+                continue
+            hits = other_food_in_title(ptitle(r), own_names.get(cols[own], [cols[own]]), all_names)
+            if hits:
+                mislabel[r] = True
+                mislabel_list.append({"dish": cols[own], "name": own_names.get(cols[own], [""])[0], "title": ptitle(r),
+                                      "url": meta_p.get(ids["photo_id"][r], {}).get("url"), "looks_like": own_names.get(cols[top], [""])[0],
+                                      "gap": round(float(s[top] - s[own]), 3), "title_mentions": hits[:3]})
+        n_mislabel = 0
         keep_rows: list[int] = []
         gallery: dict[str, list] = {}
         for d, rows_i in by_dish.items():
@@ -126,13 +180,19 @@ def export() -> dict:
             # 主圖：像這道菜（和其他照片相似）＋主角就是這道菜（和「○○的特寫照片」相似），
             # 標題列了好幾道菜的照片（便當、整桌菜）扣分
             tsim = m @ name_vec[name_row[d]] if d in name_row else np.zeros(len(rows_i))
-            titles = [(meta_p.get(ids["photo_id"][r], {}).get("title") or (wiki.get(d) or {}).get("file") or "") for r in rows_i]
+            titles = [ptitle(r) for r in rows_i]
             dd = dish_by_id.get(d)
             rank = sim + config.PHOTO_MAIN_TEXT_WEIGHT * tsim \
                 - config.PHOTO_MAIN_MULTI_PENALTY * np.array([multi_dish_title(t) for t in titles]) \
                 - config.PHOTO_MAIN_VARIANT_PENALTY * np.array([dd is not None and variant_title(t, dd, lx) for t in titles])
             order = sorted(range(len(rows_i)), key=lambda k: -rank[k])
+            # 放錯料理的照片拿掉，但每道料理至少留一張
+            if all(mislabel[rows_i[k]] for k in order):
+                mislabel[rows_i[order[0]]] = False
             for k in order:
+                if mislabel[rows_i[k]]:
+                    n_mislabel += 1
+                    continue
                 # 只檢查維基／Openverse 的圖（沒有對應食譜）；Cookpad 食譜照片幾乎都是菜，CLIP 偶爾會把色彩鮮豔的菜誤判
                 if nonfood[rows_i[k]] and meta_p.get(ids["photo_id"][rows_i[k]], {}).get("recipe_id") is None:
                     p0 = meta_p.get(ids["photo_id"][rows_i[k]], {})
@@ -144,7 +204,7 @@ def export() -> dict:
                     continue
                 keep_rows.append(rows_i[k])
                 p = meta_p.get(ids["photo_id"][rows_i[k]], {})
-                wiki_item = (wiki.get(d) or {}) if p.get("recipe_id") is None else {}
+                wiki_item = free_by_url.get(p.get("url"), {}) if p.get("recipe_id") is None else {}
                 gallery.setdefault(d, []).append({
                     "url": p.get("url"), "recipe": p.get("recipe_url") or wiki_item.get("page"),
                     "title": p.get("title") or wiki_item.get("file"), "author": p.get("author") or wiki_item.get("author"),
@@ -156,7 +216,7 @@ def export() -> dict:
         for r in keep_rows:
             p = meta_p.get(ids["photo_id"][r], {})
             d = ids["photo_dish"][r]
-            items.append({"dish": d, "url": p.get("url"), "recipe": p.get("recipe_url") or (wiki.get(d) or {}).get("page")})
+            items.append({"dish": d, "url": p.get("url"), "recipe": p.get("recipe_url") or free_by_url.get(p.get("url"), {}).get("page")})
         dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32", "items": items})
         dump("gallery.json", gallery)
         for x in dishes:   # 主圖改用「最像這道菜」的照片；照片全被排除的料理不顯示主圖
@@ -167,6 +227,7 @@ def export() -> dict:
         # 被判定不是食物的照片列出來，方便人工檢查（看錯的可以調 NONFOOD_PROB）
         dump("photo_nonfood.json", [{"dish": a, "title": b, "url": c, "p_nonfood": e} for a, b, c, e in sorted(nonfood_list, key=lambda r: -r[3])])
         n_nonfood = len(nonfood_list)
+        dump("photo_mislabel.json", sorted(mislabel_list, key=lambda x: -x["gap"]))
         dump("dishes.json", dishes)
         n_photos = len(keep_rows)
         rv = np.load(emb / "recipe_text.npy")
@@ -179,7 +240,7 @@ def export() -> dict:
     from .lexicon import PLACES
     meta = {"places": PLACES, "pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
             "intensity": config.INTENSITY, "methods": config.METHODS, "difficulty": config.DIFFICULTY,
-            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped, "photos_nonfood": n_nonfood,
+            "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped, "photos_nonfood": n_nonfood, "photos_mislabel": n_mislabel,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
             "dishes_with_photo": sum(1 for d in dishes if d["photo"]),

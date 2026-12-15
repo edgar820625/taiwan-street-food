@@ -172,7 +172,11 @@ def wiki_photos_db(con, **_):
         return {"photos": 0}
     n = 0
     known = {r[0] for r in con.execute("SELECT id FROM dish")}
-    for dish_id, w in json.loads(path.read_text(encoding="utf-8")).items():
+    items = list(json.loads(path.read_text(encoding="utf-8")).items())
+    extra_p = path.parent / "wiki_extra.json"
+    if extra_p.exists():   # 照片太少的料理另外補的照片
+        items += [(k, w) for k, ws in json.loads(extra_p.read_text(encoding="utf-8")).items() if not k.startswith("_") for w in ws]
+    for dish_id, w in items:
         if dish_id not in known:
             continue   # 料理已從清單移除
         # 檔名跟著圖片網址變，換圖時不會沿用舊的下載檔

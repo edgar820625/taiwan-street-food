@@ -69,6 +69,8 @@ PHOTO_CONCEPTS = [
     ("a drawing or an illustration", False), ("flowers or plants", False), ("a map", False), ("a logo", False),
 ]
 NONFOOD_PROB = 0.6
+PHOTO_MISLABEL_GAP = 0.08   # 照片和別道料理的平均照片比自己這道像這麼多、標題又提到別道菜，就當成放錯料理（tsfe/export_web.py）
+PHOTO_TARGET = 4   # 照片少於這個數量的料理，到維基共享資源／Openverse 補自由授權照片（tsfe/wiki_images.py fetch_extra）
 
 # ---------------- 食材與營養（初始值）----------------
 CORE_RATIO = 0.5           # 出現在 ≥50% 食譜的食材視為核心食材

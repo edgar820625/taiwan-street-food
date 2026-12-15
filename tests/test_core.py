@@ -200,3 +200,28 @@ def test_drink_title_rejects_food():
     assert ta("古早味麵茶", "麵茶", [], "飲品類") and ta("小鮮肉酸梅湯", "酸梅湯", [], "飲品類")
     assert not ta("金桔檸檬烤魚", "金桔檸檬", [], "手搖飲類") and not ta("冰糖杏仁茶凍", "杏仁茶", [], "飲品類")
     assert ta("紅烏龍拿鐵年糕麵包", "烏龍拿鐵")   # 非飲料不套用（沒給分類）
+
+
+def test_mislabel_title_and_extra_photos(monkeypatch):
+    from tsfe.export_web import other_food_in_title
+    names = ["香腸炒飯", "炒飯", "香腸", "芋圓", "紅豆湯", "三明治"]
+    assert other_food_in_title("香腸炒飯｜家常幸福好滋味", ["香腸"], names)
+    assert other_food_in_title("炸排骨吐司四季豆洋蔥三明治", ["炸四季豆"], names)
+    assert not other_food_in_title("古早味香腸", ["香腸"], names)
+    assert not other_food_in_title("店小二滷豆乾佐辣椒醬", ["滷豆乾"], names)   # 醬不算別道菜
+
+    from tsfe import wiki_images as wi
+    class R:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self):
+            return {"results": [
+                {"title": "竹塹餅", "url": "https://x/1.jpg", "width": 800, "height": 600, "license": "by", "license_version": "2.0", "creator": "A"},
+                {"title": "竹塹餅水彩畫", "url": "https://x/2.jpg", "width": 800, "height": 600, "license": "by"},
+                {"title": "新竹竹塹餅", "url": "https://x/3.jpg", "width": 800, "height": 600, "license": "cc0"},
+                {"title": "竹塹餅", "url": "https://x/4.jpg", "width": 100, "height": 100, "license": "cc0"}]}
+    class S:
+        def get(self, *a, **k): return R()
+    monkeypatch.setattr(wi.time, "sleep", lambda s: None)
+    got = wi.openverse_search_all(S(), ["竹塹餅"], 4)
+    assert [g["url"] for g in got] == ["https://x/1.jpg", "https://x/3.jpg"] and got[0]["license"] == "CC BY 2.0"

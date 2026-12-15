@@ -107,6 +107,8 @@
     const aliasKeys = Object.keys(ing.alias).sort((a, b) => b.length - a.length);
     let wiki = {};
     try { const r = await fetch('data/wiki_photos.json'); if (r.ok) wiki = await r.json(); } catch (e) { wiki = {}; }
+    // 照片太少的料理另外補的自由授權照片：只用來標示出處（T.credit）
+    try { const r = await fetch('data/wiki_extra.json'); if (r.ok) Object.entries(await r.json()).forEach(([k, ws]) => { if (!k.startsWith('_')) ws.forEach((w, i) => { wiki[`${k}#${i}`] = w; }); }); } catch (e) { /* 沒有也沒關係 */ }
     dishes.forEach((d) => { if (!d.photo && wiki[d.id]) d.photo = wiki[d.id].url; });
     DATA = { dishes, byId: Object.fromEntries(dishes.map((d) => [d.id, d])), ing, meta, names, aliasKeys, wiki };
     return DATA;
