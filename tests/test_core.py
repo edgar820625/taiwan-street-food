@@ -225,3 +225,14 @@ def test_mislabel_title_and_extra_photos(monkeypatch):
     monkeypatch.setattr(wi.time, "sleep", lambda s: None)
     got = wi.openverse_search_all(S(), ["竹塹餅"], 4)
     assert [g["url"] for g in got] == ["https://x/1.jpg", "https://x/3.jpg"] and got[0]["license"] == "CC BY 2.0"
+
+
+def test_extra_title_ok():
+    from tsfe.wiki_images import extra_title_ok
+    others = ["肉圓", "豆包", "冰淇淋", "炒飯"]
+    assert extra_title_ok("新竹鴨香飯", ["新竹鴨香飯"], others)
+    assert extra_title_ok("熱呼呼的清真羊肉火鍋 Halal certificated lamb HOT steamboat!", ["清真羊肉火鍋"], others)
+    assert not extra_title_ok("麥當勞板烤米香堡石鍋拌飯口味", ["米香"], others)
+    assert not extra_title_ok("肉圓、豆包、貓鼠麵_12", ["貓鼠麵"], others)
+    assert not extra_title_ok("20080518金門聖祖貢糖廠 - 7", ["金門貢糖", "貢糖"], others)
+    assert not extra_title_ok("花蓮扁食店", ["花蓮扁食"], others)

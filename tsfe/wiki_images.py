@@ -306,6 +306,29 @@ def openverse_search_all(s, names: list[str], k: int) -> list[dict] | None:
     return out
 
 
+# 補照片的標題要更嚴格（Flickr 標題常是遊記、店家整份菜單或周邊商品）：
+# 不能提到別道菜或別種吃法，也不能是工廠、風景、商品這類照片
+EXTRA_NOT_FOOD = re.compile(r"手機|殼|工廠|廠|風景|步道|旅遊|遊記|行程|聖誕|包裝|禮盒|招牌|菜單|價目|門口|老闆|店家|攤位|排隊")
+EXTRA_OTHER_FORM = re.compile(r"三明治|吐司|漢堡|堡|便當|炒飯|炒麵|麵包|蛋糕|餅乾|濃湯|沙拉|披薩|冰淇淋|霜淇淋|雪糕|焗")
+
+
+def extra_title_ok(title: str, names: list[str], other_names: list[str]) -> bool:
+    """補的照片：標題扣掉本道料理名稱後，不能再出現別道料理名稱、別種吃法或非食物字樣，也不能太長。"""
+    if not title or len(title) > 60 or EXTRA_NOT_FOOD.search(title) or re.search(r"(店|攤子|攤)(\.\w+)?$", title.strip()):
+        return False
+    t = re.sub(r"\s+", "", title)
+    for n in sorted(names, key=len, reverse=True):
+        t = t.replace(_n(n), "").replace(n, "")
+    if EXTRA_OTHER_FORM.search(t):
+        return False
+    return not any(w in t for w in other_names if not any(w in n for n in names))
+
+
+def _other_names(dishes: list[dict], me: str) -> list[str]:
+    return sorted({x for d in dishes if d["id"] != me for x in [d["name"]] + [a for a in d["aliases"].split("、") if a] if len(x) >= 2},
+                  key=len, reverse=True)
+
+
 def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
     """照片少於 target 張的料理，到維基共享資源與 Openverse 多找幾張（同樣的檔名／標題檢查），寫進 wiki_extra.json。
     找過但還是不夠的料理，retry_days 天內不再重找。"""
@@ -322,6 +345,20 @@ def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
         dishes = list(csv.DictReader(f))
     added = searched = 0
     ov_ok = True
+    # 已經補過的照片也用同樣的標題檢查重新過濾一次
+    pruned = 0
+    for k in list(extra):
+        dd = next((x for x in dishes if x["id"] == k), None)
+        if dd is None:
+            extra.pop(k); continue
+        nm = [dd["name"]] + [a for a in dd["aliases"].split("、") if a]
+        others = _other_names(dishes, k)
+        keep = [w for w in extra[k] if extra_title_ok(w.get("file", ""), nm, others)]
+        pruned += len(extra[k]) - len(keep)
+        if keep:
+            extra[k] = keep
+        else:
+            extra.pop(k)
     for d in dishes:
         have = len(gallery.get(d["id"], []))
         if have >= target:
@@ -333,11 +370,12 @@ def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
         names = [d["name"]] + [a for a in d["aliases"].split("、") if a]
         used = {g.get("url") for g in gallery.get(d["id"], [])} | {(main.get(d["id"]) or {}).get("url")} | {x["url"] for x in extra.get(d["id"], [])}
         need = target - have
+        others = _other_names(dishes, d["id"])
         got: list[dict] = []
         for q in names[:3]:
             for fname in commons_search_all(s, q, names, need * 2):
                 info = file_info(s, fname)
-                if info and info["url"] and info["url"] not in used:
+                if info and info["url"] and info["url"] not in used and extra_title_ok(fname, names, others):
                     used.add(info["url"])
                     got.append({"file": fname, "page": info["file_page"], "via": "commons", "source": "維基共享資源", **info})
                 if len(got) >= need:
@@ -351,7 +389,7 @@ def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
                 ov_ok = False
                 searched_all = False   # Openverse 沒查到（次數上限或拒絕），下次再試
             else:
-                got += [x for x in ov if x["url"] not in used][: need - len(got)]
+                got += [x for x in ov if x["url"] not in used and extra_title_ok(x["file"], names, others)][: need - len(got)]
         if got:
             extra.setdefault(d["id"], []).extend({"name": d["name"], **x} for x in got)
             added += len(got)
@@ -359,4 +397,4 @@ def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
         if searched_all:
             tried[d["id"]] = today.isoformat()
     EXTRA.write_text(json.dumps({**extra, "_tried": tried}, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {"searched": searched, "added": added, "dishes_with_extra": len(extra)}
+    return {"searched": searched, "added": added, "pruned": pruned, "dishes_with_extra": len(extra)}
