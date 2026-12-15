@@ -43,7 +43,9 @@ WEIGHTS = {
 TEXT_MIX = (0.5, 0.5)      # s_text = 0.5*文字對食譜文字 + 0.5*文字對照片
 TEXT_CLIP_SHARE = 0.7      # 有向量時，s_text = 0.7*CLIP 分數 + 0.3*字詞分數（初始值）
 JINA_PHOTOS_PER_DISH = 1   # jina-clip-v2 在 CPU 上很慢，照片每道只編碼 1 張；網站用的 CLIP 全部編碼
-IMAGE_MIX = (0.8, 0.2)     # s_image = 0.8*照片對照片 + 0.2*照片對食譜文字
+IMAGE_MIX = (0.8, 0.2)     # 舊算法（評估報告的對照組）
+# 照片 → 料理（tsfe/imgscore.py）：平均照片、最像照片、最像食譜文字、料理名稱文字的權重
+IMAGE_W = {"mean": 0.8, "max": 0.2, "recipe": 0.0, "name": 0.0}     # s_image = 0.8*照片對照片 + 0.2*照片對食譜文字
 # 外觀相似清單（網站 docs/assets/app.js 的 T.visual 用同樣的值）：外觀分數前 VISUAL_SOFT 名依分數加權（softmax 溫度 VISUAL_TAU），
 # 每道候選加上 VISUAL_LAM × 主要食材相近度 + VISUAL_MU × 同分類
 VISUAL_SOFT, VISUAL_TAU, VISUAL_LAM, VISUAL_MU = 5, 60, 0.3, 0.08
@@ -52,7 +54,7 @@ INCLUDE_MIN_RATIO = 0.3     # 食材要在至少三成食譜出現（或是主�
 MINOR_INCLUDE_PENALTY = 0.5
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
 VISUAL_SAME_CATEGORY_CAP = 4
-VISUAL_EXCLUDE_MARGIN = 0.05
+VISUAL_EXCLUDE_MARGIN = 0.03   # 第 1 名比第 2 名高出這麼多才當成「就是這道」、不列進外觀相似（平均照片算法下，留一法猜對 84%）
 PHOTO_OUTLIER_SIM = 0.75       # 照片和同料理其他照片的相似度低於這個值……
 PHOTO_OUTLIER_MARGIN = 0.12    # ……而且比中位數低超過這麼多，就不放上網站（初始值）   # 第 1 名比第 2 名高出這麼多才排除自己
 PHOTO_MAIN_TEXT_WEIGHT = 1.0      # 挑主圖：照片和「○○的特寫照片」文字的 CLIP 相似度權重

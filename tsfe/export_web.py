@@ -183,6 +183,6 @@ def export() -> dict:
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
             "dishes_with_photo": sum(1 for d in dishes if d["photo"]),
-            "visual": {"cap": config.VISUAL_SAME_CATEGORY_CAP, "margin": config.VISUAL_EXCLUDE_MARGIN, "image_mix": config.IMAGE_MIX}}
+            "visual": {"cap": config.VISUAL_SAME_CATEGORY_CAP, "margin": config.VISUAL_EXCLUDE_MARGIN, "image_mix": config.IMAGE_MIX, "image_w": config.IMAGE_W}}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return {k: meta[k] for k in ("from_db", "recipes", "dishes_with_recipes", "dishes_with_nutrition", "dishes_with_photo", "photos")}

@@ -246,9 +246,15 @@ class Engine:
         if self.vec is None:
             raise RuntimeError("還沒有建立向量，請先執行 python -m tsfe run embedding.build")
         q = self.encoder().image([image])[0]
-        a = self._dish_max(self.vec["photo"] @ q, self.vec["photo_dish"])
-        b = self._dish_max(self.vec["recipe_text"] @ q, self.vec["recipe_dish"])
-        return config.IMAGE_MIX[0] * a + config.IMAGE_MIX[1] * b
+        from . import imgscore
+        idx = {d.id: i for i, d in enumerate(self.dishes)}
+        pk = np.array([str(o) in idx for o in self.vec["photo_dish"]])
+        rk = np.array([str(o) in idx for o in self.vec["recipe_dish"]])
+        P = self.vec["photo"][pk]
+        pcol = np.array([idx[str(o)] for o in np.asarray(self.vec["photo_dish"])[pk]], dtype=int)
+        rcol = np.array([idx[str(o)] for o in np.asarray(self.vec["recipe_dish"])[rk]], dtype=int)
+        s = imgscore.scores(q, P, pcol, len(self.dishes), None, self.vec["recipe_text"][rk], rcol)
+        return np.where(s > -9, s, 0.0)
 
     def ingredient_scores(self, groups: list[list[str]]) -> tuple[np.ndarray, list[list[str]]]:
         """每個「含某食材」條件算一次：命中核心食材得 1、非核心得 0.5，取平均。

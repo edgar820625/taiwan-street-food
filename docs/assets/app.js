@@ -431,6 +431,14 @@
     const [pj, pb, rj, rb] = await Promise.all([fetch('data/photos.json').then((r) => r.json()), fetch('data/photo_vecs.bin').then((r) => r.arrayBuffer()),
       fetch('data/recipe_vecs.json').then((r) => r.json()), fetch('data/recipe_vecs.bin').then((r) => r.arrayBuffer())]);
     VIS = { photos: pj, pv: new Int8Array(pb), recipes: rj, rv: new Int8Array(rb) };
+    // 每道料理的「平均照片」：該料理所有照片向量相加後正規化（tsfe/imgscore.py 同樣的算法）
+    const dim = pj.dim, mean = {};
+    pj.items.forEach((x, r) => {
+      const m = mean[x.dish] || (mean[x.dish] = new Float32Array(dim));
+      for (let k = 0; k < dim; k++) m[k] += VIS.pv[r * dim + k];
+    });
+    Object.values(mean).forEach((m) => { let n = 0; for (let k = 0; k < dim; k++) n += m[k] * m[k]; n = Math.sqrt(n) || 1; for (let k = 0; k < dim; k++) m[k] /= n; });
+    VIS.mean = mean;
     return VIS;
   };
   /* 模型檔第一次會從網路下載（約 90 MB），transformers.js 會存進瀏覽器快取（Cache Storage「transformers-cache」）；
@@ -495,13 +503,20 @@
     }
     return best;
   };
-  /* s_image = 0.8 × 照片對照片 + 0.2 × 照片對食譜文字（與 search.py 相同） */
+  /* 外觀分數 = 0.8 × 和這道料理「平均照片」的相似度 + 0.2 × 和最像那張照片的相似度（tsfe/imgscore.py，權重見 meta.visual.image_w）。
+   * 平均照片比只看最像的一張穩定：單張照片常因碗盤、背景剛好相近而搶到第一名。
+   * 離線評估（每道台灣小吃最多 3 張照片當查詢、扣掉自己）：Top-1 0.180 → 0.260、Top-5 0.388 → 0.517。 */
   T.imageScores = async (vec) => {
     const V = await T.loadVectors(); if (!V) return null;
-    const [a, b] = DATA.meta.visual.image_mix;
+    const w = DATA.meta.visual.image_w || { mean: 0.8, max: 0.2 };
     const pp = dishMax(vec, V.pv, V.photos.dim, V.photos.items.map((x) => x.dish), V.photos.scale);
-    const pr = dishMax(vec, V.rv, V.recipes.dim, V.recipes.dish, V.recipes.scale);
-    return DATA.dishes.map((d) => ({ s: a * (pp[d.id]?.s ?? 0) + b * (pr[d.id]?.s ?? 0), photo: pp[d.id] ? V.photos.items[pp[d.id].r] : null }));
+    const pr = w.recipe ? dishMax(vec, V.rv, V.recipes.dim, V.recipes.dish, V.recipes.scale) : {};
+    const dim = V.photos.dim;
+    return DATA.dishes.map((d) => {
+      const m = V.mean[d.id]; if (!m) return { s: 0, photo: null };
+      let c = 0; for (let k = 0; k < dim; k++) c += vec[k] * m[k];
+      return { s: (w.mean || 0) * c + (w.max || 0) * (pp[d.id]?.s ?? 0) + (w.recipe || 0) * (pr[d.id]?.s ?? 0), photo: V.photos.items[pp[d.id].r] };
+    });
   };
   /* 外觀相似的清單：只看照片時，顏色、碗盤相近的料理（牛汶水 → 珍珠奶茶、四神湯）容易排在前面。
    * 改成「外觀分數 + 0.3 × 和最可能那幾道料理的食材相近度 + 0.08 × 同分類」：

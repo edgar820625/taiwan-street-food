@@ -18,7 +18,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import config, db
+from . import imgscore, config, db
 from .search import Engine
 
 
@@ -86,6 +86,81 @@ def _jac(a: set, b: set) -> float:
     return len(a & b) / len(a | b) if a | b else 0.0
 
 
+def _name_matrix(con, emb_dir, uniq: list[str]):
+    """料理名稱文字向量（「○○的特寫照片」），排成和 uniq 相同的順序；沒有就回傳 None。"""
+    f = emb_dir / "dish_name.npy"
+    if not f.exists():
+        return None
+    V = np.load(f)
+    ids = [r[0] for r in con.execute("SELECT id FROM dish ORDER BY id")]
+    if len(ids) != len(V):
+        return None
+    pos = {x: i for i, x in enumerate(ids)}
+    N = np.zeros((len(uniq), V.shape[1]), np.float32)
+    for k, x in enumerate(uniq):
+        if x in pos:
+            N[k] = V[pos[x]]
+    return N
+
+
+def method_compare(con, model: str = "clip", per_dish: int = 3) -> list[str]:
+    """照片辨識的幾種算法比較（留一法，同一批查詢照片）。可以的話也試「整張＋中間放大」兩個向量平均當查詢。"""
+    d = config.EMB_DIR / model
+    if not (d / "photo.npy").exists():
+        return []
+    e = Engine(con, model)
+    dishes = {x.id: x for x in e.dishes}
+    P = np.load(d / "photo.npy"); RT = np.load(d / "recipe_text.npy")
+    ids = json.loads((d / "ids.json").read_text(encoding="utf-8"))
+    pdish = np.array(ids["photo_dish"]); rdish = np.array(ids["recipe_dish"]); pkey = ids.get("photo_key", [])
+    rows = defaultdict(list)
+    for i, dd in enumerate(pdish):
+        if dd in dishes and dishes[dd].scope == "台灣小吃":
+            rows[dd].append(i)
+    queries = [i for dd, rs in rows.items() if len(rs) >= 2 for i in rs[:per_dish]]
+    uniq = sorted(set(pdish.tolist()) | set(rdish.tolist()))
+    col = {x: k for k, x in enumerate(uniq)}
+    pcol = np.array([col[x] for x in pdish]); rcol = np.array([col[x] for x in rdish])
+    sums = imgscore.class_sums(P, pcol, len(uniq))
+    NV = _name_matrix(con, d, uniq)
+    # 中間放大：裁掉四周各 10%，減少桌面、配菜（transformers 的處理器本來就會裁成正方形）
+    crop = None
+    if pkey:
+        try:
+            from PIL import Image
+            from .embedding import Encoder
+            imgs = []
+            for qi in queries:
+                im = Image.open(config.ROOT / pkey[qi]).convert("RGB")
+                w_, h_ = im.size
+                imgs.append(im.crop((int(w_ * .1), int(h_ * .1), int(w_ * .9), int(h_ * .9))))
+            crop = Encoder(model).image(imgs)
+        except Exception as ex:   # 沒有 torch 或照片檔
+            print("略過放大裁切比較：", ex)
+    variants = [("最像照片 0.8＋最像食譜文字 0.2（舊）", {"max": 0.8, "recipe": 0.2}, False),
+                ("平均照片", {"mean": 1.0}, False),
+                ("平均照片 0.8＋最像照片 0.2", {"mean": 0.8, "max": 0.2}, False),
+                ("平均 0.7＋最像 0.2＋料理名稱 0.1", {"mean": 0.7, "max": 0.2, "name": 0.1}, False),
+                ("平均 0.6＋最像 0.2＋料理名稱 0.2", {"mean": 0.6, "max": 0.2, "name": 0.2}, False),
+                ("平均 0.7＋最像 0.2＋食譜文字 0.1", {"mean": 0.7, "max": 0.2, "recipe": 0.1}, False)]
+    if crop is not None:
+        variants += [("平均 0.8＋最像 0.2，查詢＝整張＋中間放大", {"mean": 0.8, "max": 0.2}, True),
+                     ("平均 0.7＋最像 0.2＋名稱 0.1，查詢＝整張＋中間放大", {"mean": 0.7, "max": 0.2, "name": 0.1}, True)]
+    lines = ["| 算法 | Top-1 | Top-5 | MRR |", "|---|---|---|---|"]
+    for label, w, tta in variants:
+        t1 = t5 = mrr = 0.0
+        for k, qi in enumerate(queries):
+            q = P[qi]
+            if tta:
+                q = q + crop[k]; q = q / np.linalg.norm(q)
+            s = imgscore.scores(q, P, pcol, len(uniq), sums, RT, rcol, NV, w=w, exclude=qi)
+            r = int((s > s[pcol[qi]]).sum())
+            t1 += r == 0; t5 += r < 5; mrr += 1 / (r + 1)
+        n = len(queries)
+        lines.append(f"| {label} | {t1 / n:.3f} | {t5 / n:.3f} | {mrr / n:.3f} |")
+    return lines
+
+
 def image_eval(con, models: list[str], per_dish: int = 3) -> tuple[list[str], dict]:
     from .lexicon import load
     lx = load()
@@ -95,7 +170,6 @@ def image_eval(con, models: list[str], per_dish: int = 3) -> tuple[list[str], di
     lines = ["| 模型 | 查詢照片數 | Top-1 | Top-5 | MRR | nDCG@10 | 清單同分類（只看外觀 → 加食材） | 清單食材相近度（只看外觀 → 加食材） |",
              "|---|---|---|---|---|---|---|---|"]
     summary = {}
-    mix_a, mix_b = config.IMAGE_MIX
     for m in models:
         d = config.EMB_DIR / m
         if not (d / "photo.npy").exists():
@@ -120,16 +194,12 @@ def image_eval(con, models: list[str], per_dish: int = 3) -> tuple[list[str], di
         acc = defaultdict(float)
         cat_hit = ing_sum = n_list = 0
         cat2 = ing2 = n2 = 0
+        sums = imgscore.class_sums(P, pcol, len(uniq))
+        NV = _name_matrix(con, d, uniq)
         for qi in queries:
             own = pdish[qi]
-            sp = P @ P[qi]
-            sp[qi] = -9
-            best_p = np.full(len(uniq), -9.0)
-            np.maximum.at(best_p, pcol, sp)
-            best_r = np.full(len(uniq), -9.0)
-            np.maximum.at(best_r, rcol, RT @ P[qi])
-            has = best_p > -9
-            score = np.where(has, mix_a * best_p + mix_b * np.where(best_r > -9, best_r, 0), -9)
+            score = imgscore.scores(P[qi], P, pcol, len(uniq), sums, RT, rcol, NV, exclude=qi)
+            has = score > -9
             order = [uniq[k] for k in np.argsort(-score) if has[k]]
             grade = {own: 2}
             for x in order[:50]:
@@ -175,6 +245,7 @@ def run(models: list[str]) -> None:
     with db.session() as con:
         t_lines, t_sum = text_eval(con, models + ["rules"], qs)
         i_lines, i_sum = image_eval(con, models)
+        m_lines = method_compare(con, "clip") if "clip" in models else []
     from collections import Counter
     types = "、".join(f"{t} {n}" for t, n in Counter(x["type"] for x in qs).most_common())
     report = "\n".join([
@@ -187,6 +258,8 @@ def run(models: list[str]) -> None:
         "留一法：每道台灣小吃最多取 3 張照片當查詢，比對時扣掉那張照片本身。正確答案是照片所屬的料理；"
         "同分類且有共同主要食材的料理算部分相關（nDCG 用）。清單同分類、清單食材相近度：不含料理本身的前 6 道。", "",
         *(i_lines if len(i_lines) > 2 else ["（沒有照片向量，略過）"]), "",
+        *(["### 照片辨識算法比較（CLIP，同一批查詢照片）", "",
+           f"網站目前用的權重：{config.IMAGE_W}。", "", *m_lines, ""] if m_lines else []),
     ])
     (config.DATA / "eval" / "report.md").write_text(report, encoding="utf-8")
     (config.DATA / "eval" / "summary.json").write_text(json.dumps({"text": t_sum, "image": i_sum}, ensure_ascii=False, indent=1), encoding="utf-8")
