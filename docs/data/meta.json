@@ -200,6 +200,26 @@
    "max": 0.2,
    "recipe": 0.0,
    "name": 0.0
+  },
+  "clf": {
+   "shrink": 0.6,
+   "text_w": 0.3,
+   "conf": 0.73,
+   "conf_share": 0.056,
+   "conf_acc": 0.8,
+   "cv": {
+    "Top-1": 0.294,
+    "Top-5": 0.551,
+    "MRR": 0.417
+   },
+   "cv_baseline": {
+    "Top-1": 0.222,
+    "Top-5": 0.448,
+    "MRR": 0.333
+   },
+   "n_queries": 2481,
+   "folds": 5,
+   "has_text": true
   }
  }
 }
