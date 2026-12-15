@@ -127,7 +127,12 @@ def cross_validate(P: np.ndarray, y: np.ndarray, n_cls: int, query: np.ndarray, 
         if sel.sum() >= 20 and hit[sel].mean() >= cfg["confident_acc"]:
             conf = float(th)
             break
-    best.update({"a": float(1 / (best["tau"] * t2)), "c": float(100 * best["text_w"] / t2), "conf": conf,
+    # 網站與匯出用的公式：機率 = softmax(a × LDA 分數 + c × 100 × cos)；txt 已經是 100 × cos，所以 c 不再乘 100
+    a, c = 1 / (best["tau"] * t2), best["text_w"] / t2
+    Zl = lda[best["shrink"]]
+    fin = np.isfinite(Zl)
+    assert np.allclose((a * Zl + c * txt)[fin], (Z / t2)[fin], rtol=1e-4, atol=1e-3), "照片分類層：匯出的 a、c 和交叉驗證的分數對不上"
+    best.update({"a": float(a), "c": float(c), "conf": conf,
                  "conf_share": float((top >= conf).mean()), "conf_acc": float(hit[top >= conf].mean()) if (top >= conf).any() else None,
                  "n_queries": int(len(q)), "folds": k})
     return {"best": best, "rows": rows}
