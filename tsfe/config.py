@@ -49,6 +49,11 @@ IMAGE_W = {"mean": 0.8, "max": 0.2, "recipe": 0.0, "name": 0.0}     # s_image = 
 # 外觀相似清單（網站 docs/assets/app.js 的 T.visual 用同樣的值）：外觀分數前 VISUAL_SOFT 名依分數加權（softmax 溫度 VISUAL_TAU），
 # 每道候選加上 VISUAL_LAM × 主要食材相近度 + VISUAL_MU × 同分類
 VISUAL_SOFT, VISUAL_TAU, VISUAL_LAM, VISUAL_MU = 5, 60, 0.3, 0.08
+# 照片分類層（tsfe/photoclf.py）：LDA 線性分類器＋英文外觀描述（data/seed/dish_en.csv）。
+# 收縮程度與英文描述權重在匯出網站資料時用交叉驗證從下面的候選裡挑；confident_acc：機率多高才算「有把握」
+#（交叉驗證中機率超過門檻的照片，猜對比例至少這麼多）。
+PHOTO_CLF = {"folds": 5, "shrink_grid": [0.5, 0.6, 0.7, 0.8], "text_grid": [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8],
+             "confident_acc": 0.8, "prompt": "a photo of {en}."}
 CANDIDATES = 100           # 進入重排序的候選數
 INCLUDE_MIN_RATIO = 0.3     # 食材要在至少三成食譜出現（或是主要食材、名稱有）才算「含有」；不到的只在結果太少時補在後面
 MINOR_INCLUDE_PENALTY = 0.5

@@ -100,6 +100,16 @@ def recipe_document(con: sqlite3.Connection, recipe_id: int) -> str:
     return f"{r['name']}。{r['title'] or ''}。食材：{'、'.join(ings)}。做法：{' '.join(steps)}"[:500]
 
 
+def load_dish_en() -> dict[str, str]:
+    """{料理編號: 英文外觀描述}（data/seed/dish_en.csv）。"""
+    import csv
+    f = config.SEED_DIR / "dish_en.csv"
+    if not f.exists():
+        return {}
+    with open(f, encoding="utf-8") as fh:
+        return {r["id"]: r["en"].strip() for r in csv.DictReader(fh) if r.get("en", "").strip()}
+
+
 def _load_previous(out) -> tuple[dict, dict]:
     """上次算好的向量：{食譜鍵: 向量}、{照片路徑: 向量}。鍵不存在（舊格式）就當作沒有。"""
     try:
@@ -168,6 +178,22 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
         for n, v in zip(need_n, enc.text([f"{n}的特寫照片" for n in need_n])):
             prev_n[n] = v
     np.save(name_vec_file, np.stack([prev_n[n] for n in names]) if names else np.zeros((0, dim), np.float32))
+    # 英文外觀描述（data/seed/dish_en.csv，不經翻譯）：照片分類層的零樣本部分（tsfe/photoclf.py）
+    en = load_dish_en()
+    en_file, en_vec_file = out / "dish_en.json", out / "dish_en.npy"
+    texts = [config.PHOTO_CLF["prompt"].format(en=en[r["id"]]) if r["id"] in en else "" for r in dishes]
+    prev_e: dict[str, np.ndarray] = {}
+    if en_file.exists() and en_vec_file.exists():
+        old_t, old_v = json.loads(en_file.read_text(encoding="utf-8")), np.load(en_vec_file)
+        if len(old_t) == len(old_v) and old_v.shape[1] == dim:
+            prev_e = {t: v for t, v in zip(old_t, old_v) if t}
+    need_e = [t for t in dict.fromkeys(texts) if t and t not in prev_e]
+    if need_e:
+        enc = enc or Encoder(key)
+        for t, v in zip(need_e, enc.text(need_e, translate=False)):
+            prev_e[t] = v
+    np.save(en_vec_file, np.stack([prev_e[t] if t else np.zeros(dim, np.float32) for t in texts]) if texts else np.zeros((0, dim), np.float32))
+    en_file.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
     # 「是不是食物」的對照文字（英文，不經翻譯），匯出網站時用來排除招牌、店面、街景這類照片
     concept_file = out / "concepts.json"
     labels = [c for c, _ in config.PHOTO_CONCEPTS]

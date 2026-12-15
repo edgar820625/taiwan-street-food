@@ -236,3 +236,27 @@ def test_extra_title_ok():
     assert not extra_title_ok("肉圓、豆包、貓鼠麵_12", ["貓鼠麵"], others)
     assert not extra_title_ok("20080518金門聖祖貢糖廠 - 7", ["金門貢糖", "貢糖"], others)
     assert not extra_title_ok("花蓮扁食店", ["花蓮扁食"], others)
+
+
+def test_photo_classifier():
+    """照片分類層：合成資料上 LDA 要比亂猜好很多；英文描述有用時交叉驗證會選它，沒用時權重是 0。"""
+    import numpy as np
+    from tsfe import photoclf
+    rng = np.random.default_rng(0)
+    C, d, n = 30, 32, 6
+    shared = rng.normal(size=(4, d)) * 3          # 所有料理共有的變動方向（碗盤、光線）
+    mu = rng.normal(size=(C, d))
+    y = np.repeat(np.arange(C), n)
+    P = mu[y] + rng.normal(size=(len(y), 4)) @ shared + rng.normal(size=(len(y), d)) * 0.6
+    P /= np.linalg.norm(P, axis=1, keepdims=True)
+    query = np.ones(len(y), bool)
+    cv = photoclf.cross_validate(P, y, C, query, None, k=3, shrinks=[0.3, 0.7], text_ws=[0.0])
+    assert cv["best"]["stats"]["Top-1"] > 0.5 and cv["best"]["text_w"] == 0.0
+    base = photoclf.baseline_cv(P, y, C, query, k=3)
+    assert cv["best"]["stats"]["MRR"] >= base["MRR"]
+    good = mu / np.linalg.norm(mu, axis=1, keepdims=True)                   # 描述和料理真的對得上
+    noise = rng.normal(size=(C, d)); noise /= np.linalg.norm(noise, axis=1, keepdims=True)
+    assert photoclf.cross_validate(P, y, C, query, good, k=3, shrinks=[0.7], text_ws=[0.0, 0.05, 0.1])["best"]["text_w"] > 0
+    assert photoclf.cross_validate(P, y, C, query, noise, k=3, shrinks=[0.7], text_ws=[0.0, 0.05, 0.1])["best"]["text_w"] == 0.0
+    m = photoclf.fit(P, y, C, 0.7)
+    assert m["W"].shape == (C, d) and np.isfinite(m["b"]).all()

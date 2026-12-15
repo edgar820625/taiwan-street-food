@@ -67,6 +67,57 @@ def other_food_in_title(title: str, own: list[str], all_names: list[str] | dict[
     return hits or OTHER_FORM.findall(t)
 
 
+CLF_FILES = ("photo_clf.json", "photo_clf.bin", "dish_text_vecs.bin")
+
+
+def dish_text_matrix(emb, ids: dict, cls: list[str], dim: int):
+    """英文外觀描述的 CLIP 文字向量（data/embeddings/<model>/dish_en.npy），排成 cls 的順序；沒有就回傳 None。"""
+    f = emb / "dish_en.npy"
+    dl = ids.get("dish_id", [])
+    if not f.exists():
+        return None
+    E = np.load(f)
+    if len(E) != len(dl) or E.shape[1] != dim:
+        return None
+    pos = {d: i for i, d in enumerate(dl)}
+    T = np.stack([E[pos[c]] if c in pos else np.zeros(dim, np.float32) for c in cls]).astype(np.float32)
+    return T if np.abs(T).sum() else None
+
+
+def export_clf(out, P: np.ndarray, pdish: list[str], emb, ids: dict, dish_by_id: dict, dump) -> dict:
+    """照片分類層（tsfe/photoclf.py）：交叉驗證挑參數，再用全部照片訓練，寫出
+    photo_clf.json（料理順序、偏差、平均向量、權重）、photo_clf.bin（LDA 權重，int8，每列一個縮放）、
+    dish_text_vecs.bin（英文描述文字向量，int8，用得到才寫）。"""
+    from . import photoclf
+    P = P / np.clip(np.linalg.norm(P, axis=1, keepdims=True), 1e-9, None)
+    cls = sorted(set(pdish))
+    ci = {c: i for i, c in enumerate(cls)}
+    y = np.array([ci[d] for d in pdish])
+    T = dish_text_matrix(emb, ids, cls, P.shape[1])
+    query = np.array([dish_by_id.get(d) is not None and dish_by_id[d].scope == "台灣小吃" for d in pdish])
+    cv = photoclf.cross_validate(P, y, len(cls), query, T)
+    base = photoclf.baseline_cv(P, y, len(cls), query)
+    best = cv["best"]
+    m = photoclf.fit(P, y, len(cls), best["shrink"])
+    sc = np.clip(np.abs(m["W"]).max(1), 1e-9, None) / 127
+    (out / "photo_clf.bin").write_bytes(np.clip(np.round(m["W"] / sc[:, None]), -127, 127).astype(np.int8).tobytes())
+    use_text = T is not None and best["c"] > 0
+    if use_text:
+        (out / "dish_text_vecs.bin").write_bytes(np.clip(np.round(T * 127), -127, 127).astype(np.int8).tobytes())
+    else:
+        (out / "dish_text_vecs.bin").unlink(missing_ok=True)
+    r6 = lambda a: [round(float(x), 6) for x in a]
+    dump("photo_clf.json", {"dim": int(P.shape[1]), "dish": cls, "w_scale": r6(sc), "b": r6(m["b"]), "g": r6(m["g"]),
+                            "a": best["a"], "c": best["c"] if use_text else 0.0, "text": use_text, "text_scale": 127})
+    summary = {"shrink": best["shrink"], "text_w": best["text_w"] if use_text else 0.0, "conf": best["conf"],
+               "conf_share": round(best["conf_share"], 3), "conf_acc": round(best["conf_acc"], 3) if best["conf_acc"] is not None else None,
+               "cv": {k: round(v, 3) for k, v in best["stats"].items()}, "cv_baseline": {k: round(v, 3) for k, v in base.items()},
+               "n_queries": best["n_queries"], "folds": best["folds"], "has_text": T is not None}
+    print("照片分類層：", summary)
+    print("\n".join(photoclf.report_lines(cv, base)))
+    return summary
+
+
 def export() -> dict:
     out = config.ROOT / "docs" / "data"
     out.mkdir(parents=True, exist_ok=True)
@@ -121,6 +172,7 @@ def export() -> dict:
     # 同一道料理的照片先互相比對：跟其他照片都不像的（例如搜尋混進做法不同的食譜）不放上網站，
     # 剩下的依「最像這道菜」排序，第一張當主圖。
     n_photos = n_dropped = n_nonfood = n_mislabel = 0
+    clf_meta = None
     emb = config.EMB_DIR / config.BROWSER_MODEL
     if has_recipes and (emb / "photo.npy").exists():
         vec = np.load(emb / "photo.npy")
@@ -252,11 +304,17 @@ def export() -> dict:
         dump("photo_mislabel.json", sorted(mislabel_list, key=lambda x: -x["gap"]))
         dump("dishes.json", dishes)
         n_photos = len(keep_rows)
+        try:
+            clf_meta = export_clf(out, vec[keep_rows], [ids["photo_dish"][r] for r in keep_rows], emb, ids, dish_by_id, dump)
+        except Exception as ex:   # 分類層失敗時網站退回原本的平均照片算法
+            print("照片分類層失敗，略過：", ex)
+            for f in CLF_FILES:
+                (out / f).unlink(missing_ok=True)
         rv = np.load(emb / "recipe_text.npy")
         (out / "recipe_vecs.bin").write_bytes(np.clip(np.round(rv * 127), -127, 127).astype(np.int8).tobytes())
         dump("recipe_vecs.json", {"dim": int(rv.shape[1]), "scale": 127, "dish": ids["recipe_dish"]})
     else:
-        for f in ("photo_vecs.bin", "photos.json", "recipe_vecs.bin", "recipe_vecs.json", "gallery.json"):
+        for f in ("photo_vecs.bin", "photos.json", "recipe_vecs.bin", "recipe_vecs.json", "gallery.json", *CLF_FILES):
             (out / f).unlink(missing_ok=True)
 
     from .lexicon import PLACES
@@ -266,6 +324,7 @@ def export() -> dict:
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),
             "dishes_with_photo": sum(1 for d in dishes if d["photo"]),
-            "visual": {"cap": config.VISUAL_SAME_CATEGORY_CAP, "margin": config.VISUAL_EXCLUDE_MARGIN, "image_mix": config.IMAGE_MIX, "image_w": config.IMAGE_W}}
+            "visual": {"cap": config.VISUAL_SAME_CATEGORY_CAP, "margin": config.VISUAL_EXCLUDE_MARGIN, "image_mix": config.IMAGE_MIX, "image_w": config.IMAGE_W,
+                       "clf": clf_meta}}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return {k: meta[k] for k in ("from_db", "recipes", "dishes_with_recipes", "dishes_with_nutrition", "dishes_with_photo", "photos")}

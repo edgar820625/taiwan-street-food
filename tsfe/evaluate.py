@@ -158,6 +158,23 @@ def method_compare(con, model: str = "clip", per_dish: int = 3) -> list[str]:
             t1 += r == 0; t5 += r < 5; mrr += 1 / (r + 1)
         n = len(queries)
         lines.append(f"| {label} | {t1 / n:.3f} | {t5 / n:.3f} | {mrr / n:.3f} |")
+    # 照片分類層（tsfe/photoclf.py）：LDA 要用其他照片訓練，所以改用 5 份交叉驗證（每道料理的照片分 5 份，
+    # 輪流拿 1 份當查詢），原本的算法也用同樣的分組重算一次，數字才能比
+    try:
+        from . import photoclf
+        from .export_web import dish_text_matrix
+        query = np.array([dd in dishes and dishes[dd].scope == "台灣小吃" for dd in pdish])
+        Pn = P / np.clip(np.linalg.norm(P, axis=1, keepdims=True), 1e-9, None)
+        T = dish_text_matrix(d, ids, uniq, P.shape[1])
+        cv = photoclf.cross_validate(Pn, pcol, len(uniq), query, T)
+        base = photoclf.baseline_cv(Pn, pcol, len(uniq), query)
+        b = cv["best"]
+        lines += ["", f"#### 照片分類層（5 份交叉驗證，查詢照片 {b['n_queries']} 張{'' if T is not None else '；還沒有英文描述向量'}）", "",
+                  *photoclf.report_lines(cv, base), "",
+                  f"選用：收縮 {b['shrink']}、英文描述權重 {b['text_w']}；機率 ≥ {b['conf']} 時算有把握"
+                  f"（{b['conf_share']:.1%} 的照片，其中猜對 {b['conf_acc'] or 0:.1%}）。"]
+    except Exception as ex:
+        print("照片分類層評估失敗：", ex)
     return lines
 
 

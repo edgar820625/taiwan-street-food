@@ -441,7 +441,33 @@
     });
     Object.values(mean).forEach((m) => { let n = 0; for (let k = 0; k < dim; k++) n += m[k] * m[k]; n = Math.sqrt(n) || 1; for (let k = 0; k < dim; k++) m[k] /= n; });
     VIS.mean = mean;
+    // 照片分類層（tsfe/photoclf.py）：LDA 權重＋英文外觀描述的文字向量；沒有就退回只看平均照片
+    if (DATA.meta.visual.clf) {
+      try {
+        const cj = await fetch('data/photo_clf.json').then((r) => r.json());
+        const cw = new Int8Array(await fetch('data/photo_clf.bin').then((r) => r.arrayBuffer()));
+        const tv = cj.text ? new Int8Array(await fetch('data/dish_text_vecs.bin').then((r) => r.arrayBuffer())) : null;
+        if (cw.length === cj.dish.length * cj.dim && (!tv || tv.length === cw.length)) VIS.clf = { ...cj, W: cw, tv };
+      } catch (e) { console.warn('照片分類層載入失敗，改用平均照片', e); }
+    }
     return VIS;
+  };
+  /* 每道料理的機率（softmax）：a × LDA 分數 + c × 100 × cos(照片, 英文描述)。
+   * LDA 分數 = W ·（照片向量 − 所有照片的平均，再正規化）+ b。回傳 {料理編號: 機率}，沒有分類層就回傳 null。 */
+  T.photoProbs = async (vec) => {
+    const V = await T.loadVectors(); const C = V && V.clf; if (!C) return null;
+    const dim = C.dim, q = new Float32Array(dim);
+    let n = 0; for (let k = 0; k < dim; k++) { q[k] = vec[k] - C.g[k]; n += q[k] * q[k]; }
+    n = Math.sqrt(n) || 1; for (let k = 0; k < dim; k++) q[k] /= n;
+    const z = C.dish.map((_, r) => {
+      let s = 0, t = 0; const o = r * dim;
+      for (let k = 0; k < dim; k++) s += C.W[o + k] * q[k];
+      if (C.tv) for (let k = 0; k < dim; k++) t += C.tv[o + k] * vec[k];
+      return C.a * (s * C.w_scale[r] + C.b[r]) + (C.tv ? C.c * 100 * t / C.text_scale : 0);
+    });
+    const mx = Math.max(...z), e = z.map((x) => Math.exp(x - mx)), sum = e.reduce((a, b) => a + b, 0), out = {};
+    C.dish.forEach((d, r) => { out[d] = e[r] / sum; });
+    return out;
   };
   /* 模型檔第一次會從網路下載（約 90 MB），transformers.js 會存進瀏覽器快取（Cache Storage「transformers-cache」）；
    * 之後每次開頁面只是從快取讀出來再初始化，不會重新下載。
@@ -531,11 +557,16 @@
   const jac = (a, b) => { let i = 0; a.forEach((x) => { if (b.has(x)) i++; }); const u = new Set([...a, ...b]).size; return u ? i / u : 0; };
   T.visual = async (vec, scope) => {
     const sc0 = await T.imageScores(vec);
-    const order0 = sc0.map((x, i) => i).filter((i) => sc0[i].photo).sort((p, q) => sc0[q].s - sc0[p].s);
+    const prob = await T.photoProbs(vec);
+    // 有分類層時「這張照片是哪道菜」看分類層的機率；相似清單仍依外觀分數（平均照片）排序
+    const key = prob ? (i) => prob[DATA.dishes[i].id] ?? 0 : (i) => sc0[i].s;
+    const order0 = sc0.map((x, i) => i).filter((i) => sc0[i].photo).sort((p, q) => key(q) - key(p));
     const [first, second] = order0;
-    // 最可能的料理單獨顯示、不列進相似清單；excl（有把握）＝第 1 名比第 2 名高出 margin 以上
-    const guess = DATA.dishes[first], excl = sc0[first].s - sc0[second].s >= DATA.meta.visual.margin;
-    const top = order0.slice(0, VIS_SOFT), w = top.map((i) => Math.exp(VIS_TAU * (sc0[i].s - sc0[top[0]].s))), z = w.reduce((a, b) => a + b, 0);
+    // 最可能的料理單獨顯示、不列進相似清單；excl（有把握）＝分類層機率達門檻，或（沒有分類層時）第 1 名比第 2 名高出 margin 以上
+    const guess = DATA.dishes[first];
+    const excl = prob ? key(first) >= DATA.meta.visual.clf.conf : sc0[first].s - sc0[second].s >= DATA.meta.visual.margin;
+    const top = order0.slice(0, VIS_SOFT);
+    const w = prob ? top.map(key) : top.map((i) => Math.exp(VIS_TAU * (sc0[i].s - sc0[top[0]].s))), z = w.reduce((a, b) => a + b, 0);
     const anchors = top.map((i, k) => ({ d: DATA.dishes[i], c: coreP(DATA.dishes[i]), w: w[k] / z }));
     const sc = sc0.map((x, i) => {
       if (!x.photo) return x;
@@ -552,7 +583,7 @@
       out.push({ ...d, score: sc[i].vis ?? sc[i].s, match: sc[i].photo, shared: d.core.filter((x) => guess.core.includes(x) && !DATA.meta.pantry.includes(x)) });
       if (out.length >= 6) break;
     }
-    return { guess, score: sc0[first].s, excluded: excl, results: out };
+    return { guess, score: sc0[first].s, prob: prob ? key(first) : null, excluded: excl, results: out };
   };
 
   T.similarByPhoto = async (d, k = 4) => {
