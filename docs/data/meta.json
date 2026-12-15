@@ -189,10 +189,16 @@
  "dishes_with_photo": 530,
  "visual": {
   "cap": 4,
-  "margin": 0.05,
+  "margin": 0.03,
   "image_mix": [
    0.8,
    0.2
-  ]
+  ],
+  "image_w": {
+   "mean": 0.8,
+   "max": 0.2,
+   "recipe": 0.0,
+   "name": 0.0
+  }
  }
 }
