@@ -282,8 +282,9 @@ def openverse_search_all(s, names: list[str], k: int) -> list[dict] | None:
     out, seen = [], set()
     for q in names[:2]:
         try:
-            r = s.get(API_OPENVERSE, params={"q": q, "page_size": 30, "mature": "false"}, timeout=30)
-            if r.status_code == 429:
+            # 匿名使用每頁最多 20 筆（超過會回 401）
+            r = s.get(API_OPENVERSE, params={"q": q, "page_size": 20, "mature": "false"}, timeout=30)
+            if r.status_code in (401, 429):
                 print("[openverse] 達到次數上限，這次先停")
                 return None
             r.raise_for_status()
@@ -343,16 +344,19 @@ def fetch_extra(target: int | None = None, retry_days: int = 30) -> dict:
                     break
             if len(got) >= need:
                 break
-        if len(got) < need and ov_ok:
-            ov = openverse_search_all(s, names, need * 2)
+        searched_all = True
+        if len(got) < need:
+            ov = openverse_search_all(s, names, need * 2) if ov_ok else None
             if ov is None:
                 ov_ok = False
+                searched_all = False   # Openverse 沒查到（次數上限或拒絕），下次再試
             else:
                 got += [x for x in ov if x["url"] not in used][: need - len(got)]
         if got:
             extra.setdefault(d["id"], []).extend({"name": d["name"], **x} for x in got)
             added += len(got)
             print(f"{d['id']} {d['name']}：原有 {have} 張，補 {len(got)} 張")
-        tried[d["id"]] = today.isoformat()
+        if searched_all:
+            tried[d["id"]] = today.isoformat()
     EXTRA.write_text(json.dumps({**extra, "_tried": tried}, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"searched": searched, "added": added, "dishes_with_extra": len(extra)}

@@ -42,12 +42,28 @@ def variant_title(title: str, d, lx) -> bool:
 OTHER_FORM = re.compile(r"三明治|吐司|漢堡|便當|炒飯|炒麵|麵包|蛋糕|餅乾|濃湯|沙拉|披薩|焗")
 
 
-def other_food_in_title(title: str, own: list[str], all_names: list[str]) -> list[str]:
-    """標題扣掉這道料理的名稱／別名後，還出現的其他料理名稱或吃法字樣。"""
-    t = re.sub(r"\s+", "", title or "")
+GENERIC_NAMES = {"拼盤", "總匯", "小菜"}
+
+
+def other_food_in_title(title: str, own: list[str], all_names: list[str] | dict[str, str], own_cat: str | None = None) -> list[str]:
+    """標題扣掉這道料理的名稱／別名後，還出現的其他料理名稱或吃法字樣。
+    all_names 可以是 {名稱: 分類}：同分類的料理名稱不算（「芋圓紅豆湯」「蓮藕蘿蔔排骨湯」仍是同一類吃法）；
+    「配／佐／搭」後面的不算（杏仁茶配湯圓）；標題列了三道以上的菜（「Food 乾麵, 餛飩湯, 魚丸湯…」）一定算。"""
+    raw = title or ""
+    if len([x for x in re.split(r"[,，、]", raw) if x.strip()]) >= 3:
+        return ["多道菜"]
+    t = re.sub(r"\s+", "", raw)
     for n in sorted(own, key=len, reverse=True):
         t = t.replace(n, "")
-    hits = [w for w in all_names if w in t and not any(w in n for n in own)]
+    cats = all_names if isinstance(all_names, dict) else {}
+    hits = []
+    for w in all_names:
+        i = t.find(w)
+        if i < 0 or w in GENERIC_NAMES or any(w in n for n in own) or t[:i].endswith(("配", "佐", "搭")):
+            continue
+        if own_cat and cats.get(w) == own_cat:
+            continue
+        hits.append(w)
     return hits or OTHER_FORM.findall(t)
 
 
@@ -137,7 +153,13 @@ def export() -> dict:
             p0 = meta_p.get(ids["photo_id"][r], {})
             return p0.get("title") or free_by_url.get(p0.get("url"), {}).get("file") or ""
         own_names = {x.id: [x.name, *x.aliases] for x in e.dishes}
-        all_names = sorted({n for v in own_names.values() for n in v if len(n) >= 2}, key=len, reverse=True)
+        own_cat = {x.id: x.category for x in e.dishes}
+        name_cat: dict[str, str] = {}
+        for x in e.dishes:
+            for n in [x.name, *x.aliases]:
+                if len(n) >= 2:
+                    name_cat.setdefault(n, x.category)
+        all_names = dict(sorted(name_cat.items(), key=lambda kv: -len(kv[0])))
         cols = sorted(by_dish)
         col_of = {x: k for k, x in enumerate(cols)}
         pcol = np.array([col_of[x] for x in ids["photo_dish"]])
@@ -159,7 +181,7 @@ def export() -> dict:
             top = int(np.argmax(s))
             if top == own or s[top] - s[own] < config.PHOTO_MISLABEL_GAP:
                 continue
-            hits = other_food_in_title(ptitle(r), own_names.get(cols[own], [cols[own]]), all_names)
+            hits = other_food_in_title(ptitle(r), own_names.get(cols[own], [cols[own]]), all_names, own_cat.get(cols[own]))
             if hits:
                 mislabel[r] = True
                 mislabel_list.append({"dish": cols[own], "name": own_names.get(cols[own], [""])[0], "title": ptitle(r),
