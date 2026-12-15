@@ -1,0 +1,59 @@
+name: CLIP 模型比較
+
+# 一次性的評估工具：用快取裡的照片重建資料庫，比較 ViT-B/32（目前）、ViT-B/16、ViT-L/14 的照片辨識，
+# 輸出 data/eval/clip_models.md。不改網站資料，也不更新快取。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: 安裝套件（CPU 版 PyTorch）
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: 還原快取（路徑清單須與資料管線完全相同）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/images
+            data/nutrition/tfda.csv
+            data/nutrition/usda
+            .hf
+          key: pipeline-${{ github.run_id }}
+          restore-keys: pipeline-
+      - name: 重建照片資料（不爬新食譜、不下載新照片以外的資料）
+        run: |
+          python -m tsfe run load_seed
+          python -m tsfe run load_sources
+          python -m tsfe run map_ingredients
+          python -m tsfe run parse_recipes
+          python -m tsfe run images
+          python -m tsfe run wiki_photos_db
+          python -m tsfe run normalize
+          python -m tsfe run filter_images
+      - name: 比較模型
+        run: |
+          python -m tsfe clip-compare
+          cat data/eval/clip_models.md >> "$GITHUB_STEP_SUMMARY"
+      - name: 提交結果
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -f data/eval/clip_models.md
+          git commit -m "CLIP 模型比較（run ${{ github.run_number }}）" || exit 0
+          git pull --rebase origin main && git push

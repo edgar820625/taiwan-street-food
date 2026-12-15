@@ -37,6 +37,7 @@ def main(argv=None):
     e = sub.add_parser("evaluate")
     e.add_argument("--models", default="jina,clip")
     sub.add_parser("export-web")
+    sub.add_parser("clip-compare", help="比較不同大小的 OpenAI CLIP 的照片辨識（結果寫到 data/eval/clip_models.md）")
     sub.add_parser("nutrition-download")
     sub.add_parser("nutrition-automap")
     sub.add_parser("report")
@@ -80,6 +81,9 @@ def main(argv=None):
     elif a.cmd == "export-web":
         from .export_web import export
         print(export())
+    elif a.cmd == "clip-compare":
+        from .clipcompare import run
+        run()
     elif a.cmd == "nutrition-download":
         from .nutri_fetch import download
         print(download())
