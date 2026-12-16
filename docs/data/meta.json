@@ -180,7 +180,7 @@
   }
  },
  "from_db": true,
- "photos": 2935,
+ "photos": 2936,
  "photos_dropped": 97,
  "photos_nonfood": 31,
  "photos_mislabel": 88,
@@ -204,20 +204,20 @@
   "clf": {
    "shrink": 0.6,
    "text_w": 0.3,
-   "conf": 0.73,
-   "conf_share": 0.056,
-   "conf_acc": 0.8,
+   "conf": 0.72,
+   "conf_share": 0.059,
+   "conf_acc": 0.801,
    "cv": {
-    "Top-1": 0.295,
-    "Top-5": 0.551,
+    "Top-1": 0.296,
+    "Top-5": 0.548,
     "MRR": 0.417
    },
    "cv_baseline": {
     "Top-1": 0.222,
-    "Top-5": 0.448,
-    "MRR": 0.333
+    "Top-5": 0.447,
+    "MRR": 0.332
    },
-   "n_queries": 2482,
+   "n_queries": 2483,
    "folds": 5,
    "has_text": true
   }
