@@ -357,3 +357,25 @@ def test_equipment_check():
     assert Engine.check(d, C("equip_not", "電鍋", True, "")) is True   # 有一份不用電鍋
     empty = Dish("Y", "沒有食譜", "飯類", "台灣小吃", "", [], [], set())
     assert Engine.check(empty, C("equip_only", ["電鍋"], True, "")) is None
+
+
+# ---------------- 飯類熱量：生米和煮熟的白飯分開算 ----------------
+def test_cooked_rice_nutrition_key():
+    from tsfe.ingredients import nutrition_key
+    assert parse_line("白飯 2碗", lx).name == "白米"            # 搜尋、冰箱推薦仍是同一樣食材
+    assert nutrition_key("白米", "白飯 2碗") == "白飯"
+    assert nutrition_key("白米", "熟白飯-3碗") == "白飯"
+    assert nutrition_key("白米", "白米 2杯") == "白米"
+    assert nutrition_key("白米", "生白米 1杯") == "白米"
+    assert nutrition_key("白米", "蓬萊米粉 100g") == "白米"
+    assert parse_line("白米醋 1大匙", lx).name == "醋"
+
+
+def test_tfda_automap_prefers_raw_rice_and_white_sugar():
+    from tsfe.nutri_fetch import PREFER, _best_tfda
+    idx = [("A0550601", "白飯", "白米飯、白米"), ("A0500201", "粳米(台稉9號)", "蓬萊米、白米"),
+           ("N0100101", "白砂糖", "砂糖"), ("N0300101", "果糖", "")]
+    names = ["白米", "米", "白飯", "蓬萊米", "粳米", "白米飯"]
+    assert _best_tfda(names, idx)[0] == "A0500201"              # 煮熟的白飯加分，不再搶走生米
+    assert _best_tfda(["白飯", "白米飯"], idx)[0] == "A0550601"   # 白飯本身就是熟的
+    assert _best_tfda(PREFER["糖"], idx, with_score=True)[0] == "N0100101"

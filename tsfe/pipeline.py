@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import analysis, config, nutrition
 from .db import split
-from .ingredients import is_section, parse_line, split_line
+from .ingredients import is_section, nutrition_key, parse_line, split_line
 from .lexicon import load
 
 
@@ -300,7 +300,9 @@ def nutrition_compute(con, **_):
     minor = {n for n, g in lx.group.items() if g in ("調味料", "中藥材與香料")} | config.PANTRY
     per_dish: dict[str, list] = {}
     for r in con.execute("SELECT id, dish_id, servings FROM recipe").fetchall():
-        items = [(x["name"], x["grams"]) for x in con.execute("SELECT name, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
+        # 白米寫成「白飯」時用煮熟的白飯計算（tsfe/ingredients.py 的 nutrition_key）
+        items = [(nutrition_key(x["name"], x["raw"]), x["grams"])
+                 for x in con.execute("SELECT name, raw, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
         methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
         res = nutrition.recipe_nutrition(items, r["servings"], analysis.main_method(methods) == "炸", table, minor)
         if res:

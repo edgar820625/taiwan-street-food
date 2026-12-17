@@ -50,6 +50,12 @@ EN = {
     "火腿": "ham sliced", "香腸": "sausage pork", "海帶": "seaweed kelp raw", "紫菜": "seaweed laver dried", "海苔": "seaweed laver dried",
 }
 PROCESSED = re.compile(r"(罐頭|即食|調理|調味|油炸|炸|滷|醃|乾燥|乾|粉末|湯|醬|飲料|冷凍|熟|蛋酥|蜜|烤|燻|酥)")
+# 煮熟的樣品（白飯、稀飯）：食材本身是生的時候不要對到它（白米曾被對到「白飯」，熱量少了將近一半）
+COOKED = re.compile(r"飯|粥")
+# 優先比對的 TFDA 樣品名稱：自動比對容易選錯的食材（糖曾被對到「果糖」）
+PREFER = {"白米": ["白米", "精白米", "蓬萊米", "粳米", "稉米", "梗米"], "糖": ["白砂糖", "砂糖", "細砂糖", "特砂"]}
+# 只在營養計算用到的鍵（不是同義詞表的標準食材）：自動對照時一起補上
+EXTRA_KEYS = {"白飯": ["白飯", "白米飯", "米飯"]}
 USDA_BAD = {"backfat", "babyfood", "dehydrated", "frozen", "canned", "wild", "fried", "breaded", "cooked", "imitation", "infant", "fast", "restaurant"}
 
 
@@ -148,8 +154,9 @@ def _usda_index() -> list[tuple[str, str]]:
         return [(r["fdc_id"], r["description"].lower()) for r in csv.DictReader(f)]
 
 
-def _best_tfda(names: list[str], idx) -> tuple[str, str] | None:
-    """names[0] 是標準名，其餘是同義詞；用同義詞比對到的分數較差。"""
+def _best_tfda(names: list[str], idx, with_score: bool = False):
+    """names[0] 是標準名，其餘是同義詞；用同義詞比對到的分數較差。
+    加工過或煮熟的樣品（標準名本身不是）加 5 分；with_score 時回傳 (編號, 名稱, 分數)。"""
     best = None
     for code, name, common in idx:
         commons = [c for c in re.split(r"[、,，;；\s]+", common) if c]
@@ -167,11 +174,15 @@ def _best_tfda(names: list[str], idx) -> tuple[str, str] | None:
                 continue
             if PROCESSED.search(name) and not PROCESSED.search(n):
                 score += 5
+            if COOKED.search(name) and not COOKED.search(names[0]):
+                score += 5
             if "有機" in name or "取樣" in name:
                 score += 0.5
             if best is None or score < best[0]:
                 best = (score, code, name)
-    return (best[1], best[2]) if best else None
+    if not best:
+        return None
+    return (best[1], best[2], best[0]) if with_score else (best[1], best[2])
 
 
 def _best_usda(en: str, idx) -> tuple[str, str] | None:
@@ -196,6 +207,8 @@ def automap() -> dict:
     syn: dict[str, list[str]] = {}
     for a, c in lx.alias.items():
         syn.setdefault(c, []).append(a)
+    have = {r["ingredient"] for r in rows}
+    rows += [{"ingredient": k} for k in EXTRA_KEYS if k not in have]
     for r in rows:   # 自動填的每次重算；人工填的（how 不是 auto 開頭）保留
         if (r.get("how") or "").startswith("auto"):
             r["source"] = r["ref"] = r["matched"] = r["how"] = ""
@@ -212,7 +225,16 @@ def automap() -> dict:
         if r.get("ref"):
             continue
         ing = r["ingredient"]
-        hit = _best_tfda([ing] + syn.get(ing, []), tfda) if tfda else None
+        hit = None
+        if tfda and ing in PREFER:   # 先用指定的樣品名稱，對到的不是加工品或熟食才採用
+            h = _best_tfda(PREFER[ing], tfda, with_score=True)
+            hit = h[:2] if h and h[2] < 5 else None
+        if tfda and not hit:
+            h = _best_tfda([ing] + EXTRA_KEYS.get(ing, []) + syn.get(ing, []), tfda, with_score=True)
+            # 只對到加工品或熟食時，USDA 有生鮮的就改用 USDA
+            if h and h[2] >= 5 and EN.get(ing) and usda and _best_usda(EN[ing], usda):
+                h = None
+            hit = h[:2] if h else None
         if hit:
             r.update(source="tfda", ref=hit[0], matched=hit[1], how="auto")
             filled["tfda"] += 1

@@ -187,6 +187,22 @@ def to_grams(name: str | None, qty: float | None, unit: str | None, kind: str = 
     return None, None
 
 
+# 煮熟的米飯：同義詞表把「白飯」「米飯」都對到白米（搜尋、冰箱推薦要當成同一樣食材），
+# 但營養要分開算：生米每 100 g 約 350 kcal，煮熟的飯只有約 180 kcal（吸了水）。
+# 營養計算時改用「白飯」這個鍵（data/nutrition/mapping.csv 對到 TFDA 的白飯）。
+COOKED_RICE = re.compile(r"飯(?!匙|碗(?:量|裝))|粥")
+NUTRITION_KEY_COOKED = {"白米": "白飯"}
+
+
+def nutrition_key(name: str | None, raw: str | None) -> str | None:
+    """營養計算用的食材鍵：白米寫成「白飯」「熟白飯」「米飯」時，用煮熟的白飯計算。"""
+    if name in NUTRITION_KEY_COOKED and raw:
+        head = re.split(r"\d|[一二兩三四五六七八九十半]|適量|少許", norm(raw), maxsplit=1)[0]   # 只看份量前面的名稱
+        if COOKED_RICE.search(head) and not re.search(r"米粉|醋|生米|生白米", head):
+            return NUTRITION_KEY_COOKED[name]
+    return name
+
+
 def split_line(raw: str) -> list[str]:
     """「芋頭1顆，油蔥少許」「豆芽菜，韭菜適量」這種一行寫好幾樣的，拆成多行。
     只有拆開後每段都像食材（有字、不是純數量）才拆；「米線或米粉」這種不拆。"""
