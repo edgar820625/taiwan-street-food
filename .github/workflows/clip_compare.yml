@@ -23,7 +23,7 @@ jobs:
           cache: pip
       - name: 安裝套件（CPU 版 PyTorch）
         run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch>=2.2,<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
       - name: 還原快取（路徑清單須與資料管線完全相同）
         uses: actions/cache/restore@v4
