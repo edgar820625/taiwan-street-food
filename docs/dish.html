@@ -12,7 +12,7 @@
 </head>
 <body>
 <main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
-<script src="assets/app.js?v=20261215d"></script>
+<script src="assets/app.js?v=20261217a"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -105,6 +105,8 @@
             <span class="pill ${conf}">${nut ? '可信度：' + esc(nut.confidence) : '尚未計算'}</span></div>
           <div class="nutri">${[['熱量', 'kcal', 'kcal'], ['蛋白質', 'protein', 'g'], ['脂肪', 'fat', 'g'], ['碳水化合物', 'carb', 'g']].map(([l, k, u]) =>
             `<div><div class="k">${l}</div><b>${nut ? nut[k] : '[ ]'}</b><span class="muted" style="font-size:14px"> ${u}</span></div>`).join('')}</div>
+          ${nut && (nut.fiber != null || nut.sodium != null) ? `<p style="margin:12px 0 0;font-size:15px">膳食纖維 <b>${nut.fiber ?? '—'}</b> g · 鈉 <b>${nut.sodium != null ? Math.round(nut.sodium) : '—'}</b> mg
+            <span class="muted" style="font-size:12px">（查不到資料的食材不計，偏低估計）</span></p>` : ''}
           <p class="muted" style="font-size:13px;margin:16px 0 0">依 TFDA 食品營養成分資料庫計算，查不到的食材改用 USDA FoodData Central；可信度依已對應食材佔總重的比例判定。${nut ? `採用 ${nut.n_recipes} 份食譜的中位數。` : '需先執行資料管線。'}</p>
         </section>
       </div></div>
@@ -125,10 +127,11 @@
       }).join('');
       const heat = stepRows;
       $('#lbody').innerHTML = `<div class="two" style="display:grid;grid-template-columns:1fr 1.6fr;gap:40px">
-        <div><h2 class="h">食材與份量</h2><table class="ing"><tbody>${r.ingredients.map((x) => `<tr><td>${esc(x.name || '（未對應）')}</td><td class="muted" style="font-size:13px">原文：${esc(x.raw)}</td><td style="text-align:right">${x.g ? x.g + ' g' : '—'}</td></tr>`).join('')}</tbody></table>
+        <div><h2 class="h">食材與份量</h2><table class="ing"><tbody>${r.ingredients.map((x) => `<tr><td>${esc(x.name || '（未對應）')}</td><td class="muted" style="font-size:13px">原文：${esc(x.raw)}</td><td style="text-align:right"${x.est ? ' title="估計值：原文沒寫重量（例如「1 包」「適量」），依常見份量換算"' : ''}>${x.g ? (x.est ? '約 ' : '') + x.g + ' g' : '—'}</td></tr>`).join('')}</tbody></table>
+          ${r.ingredients.some((x) => x.est) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">標「約」的克數是估計值：原文寫「1 包」「適量」這類份量，依常見重量換算。</p>' : ''}
           <div class="muted" style="font-size:13px;margin-top:12px">份數 ${r.servings ? r.servings + ' 人份' : (r.servings_est ? `未標示（依總重估約 ${r.servings_est} 人份）` : '未標示')} · 製作時間約 ${r.minutes ? Math.round(r.minutes) : '—'} 分鐘${r.estimated ? '（估計）' : ''}${r.kcal ? ` · 這份食譜每人份約 ${Math.round(r.kcal)} kcal` : ''}</div></div>
         <div><h2 class="h">做法摘要</h2>
-          <p style="margin-top:0">原食譜共 ${r.steps.length} 個步驟${no < r.steps.length ? `（列出有動作的 ${no} 步）` : ''} · 製作方式：${esc((r.methods || []).join('、') || '—')}</p>
+          <p style="margin-top:0">原食譜共 ${r.steps.length} 個步驟${no < r.steps.length ? `（列出有動作的 ${no} 步）` : ''} · 製作方式：${esc((r.methods || []).join('、') || '—')}${r.equipment ? ` · 廚具：${esc(r.equipment.join('、') || '不需要特別的廚具')}` : ''}</p>
           <p class="muted" style="font-size:13px;margin:-6px 0 12px">每步列出「動作｜用到的食材」與火候、器具、時間，由步驟內容自動整理</p>
           ${heat ? `<ol class="steps">${heat}</ol>` : '<p class="muted">這份食譜的步驟無法自動整理，請看原始食譜。</p>'}
           <p style="margin-top:18px"><a href="${esc(r.url)}" target="_blank" rel="noopener">到原網站看完整步驟 →</a></p>

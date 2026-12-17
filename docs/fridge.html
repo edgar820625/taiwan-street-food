@@ -25,11 +25,24 @@
       <input type="checkbox" id="pantry" checked style="width:20px;height:20px;accent-color:#36E2D6;margin-top:2px"><span>常備食材視為已有：鹽、糖、醬油、米酒、醋、胡椒、食用油、水</span></label>
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px" class="muted">
       <input type="checkbox" id="aromatics" checked style="width:20px;height:20px;accent-color:#36E2D6;margin-top:2px"><span>辛香料也視為已有：蒜頭、薑、辣椒</span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px" class="muted">
+      <input type="checkbox" id="use-stock" style="width:20px;height:20px;accent-color:#36E2D6;margin-top:2px"><span>加上我的常備食材 <span id="stock-sum"></span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px" class="muted">
+      <input type="checkbox" id="use-eq" style="width:20px;height:20px;accent-color:#36E2D6;margin-top:2px"><span>只顯示我的廚具做得出來的 <span id="eq-sum"></span></span></label>
     <button type="button" class="btn" id="go" style="font-size:17px">推薦料理</button>
+    <details class="kitchen" id="kitchen" style="border-top:1px solid var(--line);padding-top:14px">
+      <summary style="cursor:pointer;font-weight:700">我的廚房（慣用廚具、常備食材）</summary>
+      <p class="muted" style="font-size:13px;margin:10px 0">只存在這台瀏覽器裡，不會上傳。設定好之後，上面兩個勾選框和搜尋頁的「只顯示我的廚具做得出來的」都會用到。</p>
+      <p class="k" style="margin:0 0 8px">我有的廚具</p>
+      <div class="tags" id="k-eq"></div>
+      <label style="display:flex;flex-direction:column;gap:8px;margin-top:14px"><span class="k">常備食材（以「、」分隔，例：雞蛋、蔥、豆腐）</span>
+        <input type="text" id="k-pantry" placeholder="例：雞蛋、蔥、豆腐、麵條"></label>
+      <p class="muted" id="k-saved" style="font-size:13px;min-height:18px;margin:8px 0 0" aria-live="polite"></p>
+    </details>
   </section>
   <section aria-label="推薦結果" style="display:flex;flex-direction:column;gap:30px" id="out"></section>
 </div></main>
-<script src="assets/app.js?v=20261215d"></script>
+<script src="assets/app.js?v=20261217a"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -40,6 +53,31 @@
     ['蔬菜', ['小白菜', '高麗菜', '空心菜', '地瓜葉', '韭菜', '蔥', '大白菜', '洋蔥', '番茄', '竹筍', '茄子', '苦瓜', '紅蘿蔔', '馬鈴薯']], ['穀物與澱粉', ['地瓜粉', '麵粉', '在來米', '糯米', '白米', '麵條', '米粉']]];
   $('#groups').innerHTML = G.map(([g, xs]) => `<div><p class="k" style="margin:0 0 8px">${g}</p><div class="tags">${xs.map((x) => `<button type="button" class="chip" data-v="${x}" aria-pressed="false">${x}</button>`).join('')}</div></div>`).join('');
   const words = () => $('#have').value.split(/[、,，\s]+/).filter(Boolean);
+  // 我的廚房：廚具點選、常備食材輸入，改了就存（localStorage）
+  let K = T.kitchen();
+  $('#k-eq').innerHTML = D.meta.equipment ? D.meta.equipment.map((e) => `<button type="button" class="chip" data-e="${esc(e)}" aria-pressed="false">${esc(e)}</button>`).join('') : '<span class="muted">資料更新後才會出現廚具選項。</span>';
+  $('#k-pantry').value = K.pantry.join('、');
+  const paintKitchen = () => {
+    document.querySelectorAll('#k-eq .chip').forEach((b) => b.setAttribute('aria-pressed', String(K.equipment.includes(b.dataset.e))));
+    $('#eq-sum').textContent = K.equipment.length ? `（${K.equipment.join('、')}）` : '（還沒設定，請在下方「我的廚房」點選）';
+    $('#stock-sum').textContent = K.pantry.length ? `（${K.pantry.join('、')}）` : '（還沒設定）';
+    $('#use-eq').disabled = !K.equipment.length; $('#use-stock').disabled = !K.pantry.length;
+    if (!K.equipment.length) $('#use-eq').checked = false;
+    if (!K.pantry.length) $('#use-stock').checked = false;
+  };
+  const saveKitchen = () => { $('#k-saved').textContent = T.setKitchen(K) ? '已儲存在這台瀏覽器。' : '這個瀏覽器不允許儲存（例如無痕模式），設定只在這次開啟有效。'; paintKitchen(); run(); };
+  $('#k-eq').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const v = b.dataset.e; K.equipment = K.equipment.includes(v) ? K.equipment.filter((x) => x !== v) : [...K.equipment, v];
+    if (K.equipment.length) $('#use-eq').checked = true;
+    saveKitchen();
+  });
+  $('#k-pantry').addEventListener('change', () => { K.pantry = $('#k-pantry').value.split(/[、,，\s]+/).filter(Boolean); if (K.pantry.length) $('#use-stock').checked = true; saveKitchen(); });
+  // 勾選狀態也記住（和搜尋頁共用）
+  const FLAGS = 'tsfe_kitchen_flags';
+  try { const f = JSON.parse(localStorage.getItem(FLAGS) || '{}'); $('#use-eq').checked = !!f.eq; $('#use-stock').checked = !!f.stock; } catch (e) {}
+  const saveFlags = () => { try { const f = JSON.parse(localStorage.getItem(FLAGS) || '{}'); localStorage.setItem(FLAGS, JSON.stringify({ ...f, eq: $('#use-eq').checked, stock: $('#use-stock').checked })); } catch (e) {} };
+  if (location.hash === '#kitchen') $('#kitchen').open = true;
   function sync() {
     const have = new Set(words().map((w) => T.canon(w)).filter(Boolean));
     document.querySelectorAll('#groups .chip').forEach((b) => b.setAttribute('aria-pressed', String(have.has(b.dataset.v))));
@@ -51,10 +89,12 @@
     $('#have').value = ws.join('、'); run();
   });
   const item = (x, i, miss) => `<a class="card" href="${T.dishLink(x.id, 'fridge', { title: `冰箱食材：${$('#have').value.trim()}`, conds: [miss ? '還差一點（缺 1～2 樣核心食材）' : '可以直接做（核心食材全部具備）'],
-      why: ['你有：' + x.have.join('、'), ...(x.extra && x.extra.length ? ['另備醬料：' + x.extra.join('、')] : [])], warn: miss ? ['還缺：' + x.missing.join('、')] : [], rank: i + 1 })}" style="flex-direction:row;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px">
+      why: ['你有：' + x.have.join('、'), ...(x.stock && x.stock.length ? ['常備食材：' + x.stock.join('、')] : []), ...(x.extra && x.extra.length ? ['另備醬料：' + x.extra.join('、')] : []), ...(eqOn() && !x.equipUnknown ? ['用你的廚具就能做'] : [])],
+      warn: [...(miss ? ['還缺：' + x.missing.join('、')] : []), ...(eqOn() && x.equipUnknown ? [(x.n_recipes ? '廚具資料還沒建立，無法確認你的廚具做不做得出來' : '還沒有食譜資料，無法確認你的廚具做不做得出來')] : [])], rank: i + 1 })}" style="flex-direction:row;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px">
       <div style="width:120px;flex:none">${T.ph(i, '料理照片', '', x.photo || '')}</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
       <span class="glow yellow" style="font-size:13px;font-weight:900">No.${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(x.name)}</span>
-      <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}</span>${x.extra && x.extra.length ? `<span class="muted" style="font-size:13px">另備醬料：${esc(x.extra.join('、'))}</span>` : ''}${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
+      <span class="cyan" style="font-size:14px">你有：${esc(x.have.join('、'))}${x.stock && x.stock.length ? `<span class="muted">（常備：${esc(x.stock.join('、'))}）</span>` : ''}</span>${eqOn() && x.equipUnknown ? `<span class="muted" style="font-size:13px">廚具：${x.n_recipes ? '資料還沒建立' : '還沒有食譜資料'}，無法確認</span>` : ''}${x.extra && x.extra.length ? `<span class="muted" style="font-size:13px">另備醬料：${esc(x.extra.join('、'))}</span>` : ''}${miss ? `<span class="pink" style="font-size:14px;font-weight:700">還缺：${esc(x.missing.join('、'))}</span>` : ''}</div></a>`;
+  function eqOn() { return $('#use-eq').checked && K.equipment.length > 0; }
   function run() {
     sync();
     if (!$('#have').value.trim()) {
@@ -62,7 +102,8 @@
       $('#out').innerHTML = '<p class="empty">還沒有食材。輸入或點選後，會列出「可以直接做」和「還差一點」的料理。</p>';
       return;
     }
-    const r = T.fridge($('#have').value, $('#pantry').checked, 2, $('#aromatics').checked);
+    const r = T.fridge($('#have').value, $('#pantry').checked, 2, $('#aromatics').checked,
+      { extra: $('#use-stock').checked ? K.pantry : [], equipment: eqOn() ? K.equipment : null });
     $('#mapnote').innerHTML = (r.mapped.length ? '已對應：' + esc(r.mapped.join('、')) : '輸入的食材都是標準名稱') +
       (r.unknown.length ? `<br><span class="pink">「${esc(r.unknown.join('」「'))}」無法辨識，請改寫或從下方勾選</span>` : '');
     $('#out').innerHTML = `<div><div class="sec"><h2 class="glow cyan">可以直接做</h2><span class="muted" style="font-size:14px">核心食材全部具備，依你有的食材涵蓋比例排序（${r.ready.length} 道）</span></div>
@@ -74,6 +115,9 @@
   $('#have').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
   $('#pantry').addEventListener('change', run);
   $('#aromatics').addEventListener('change', run);
+  $('#use-eq').addEventListener('change', () => { saveFlags(); run(); });
+  $('#use-stock').addEventListener('change', () => { saveFlags(); run(); });
+  paintKitchen();
   run();
 })();
 </script>

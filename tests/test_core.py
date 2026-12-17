@@ -260,3 +260,122 @@ def test_photo_classifier():
     assert photoclf.cross_validate(P, y, C, query, noise, k=3, shrinks=[0.7], text_ws=[0.0, 0.05, 0.1])["best"]["text_w"] == 0.0
     m = photoclf.fit(P, y, C, 0.7)
     assert m["W"].shape == (C, d) and np.isfinite(m["b"]).all()
+
+
+# ---------------- 份量換算（改寫自 tw_street_food_re 的換算表） ----------------
+def test_portion_conversion():
+    p = parse_line("帶皮豬五花肉 500 G", lx)            # 大寫單位
+    assert p.name == "豬五花肉" and p.grams == 500 and p.basis == "weight"
+    assert parse_line("A菜 1把", lx).name == "A菜"     # 大寫字母是名稱的一部分時不能轉小寫
+    assert round(parse_line("醬油 2t", lx).grams, 1) == 11.5   # t 是小匙、T 是大匙
+    assert parse_line("蔥 1T", lx).unit == "大匙"
+    assert parse_line("鹽 1+1/2茶匙", lx).qty == 1.5
+    assert parse_line("米 1又1/2杯", lx).qty == 1.5
+    assert parse_line("雞蛋 兩顆半", lx).grams == 137.5
+    assert parse_line("豬肉 300", lx).grams == 300      # 沒寫單位的大數字是克
+    p = parse_line("火燒蝦仁1包（150克）", lx)            # 括號裡的重量優先
+    assert p.grams == 150 and p.basis == "weight"
+    assert parse_line("洋蔥 1小顆", lx).grams < parse_line("洋蔥 1顆", lx).grams   # 大小修飾
+    assert parse_line("大匙測試 鹽 1大匙", lx).unit == "大匙"   # 「大匙」是單位，不是「大」＋「匙」
+    assert parse_line("雞腿肉 2塊", lx).grams == 500    # 本專案原有的單位重優先
+
+
+def test_portion_density_and_vague():
+    assert round(parse_line("白胡椒粉 1小匙", lx).grams, 1) == 3.0   # 香料密度 0.6
+    assert round(parse_line("番茄醬 1 大匙", lx).grams, 1) == 16.5   # 原文是醬：用醬料的密度
+    p = parse_line("油 適量", lx)                       # 調味料、油的「適量」給預設值並標示
+    assert p.grams == 10 and p.basis == "vague"
+    assert parse_line("白胡椒粉（適量）", lx).basis == "vague"
+    p = parse_line("豬五花肉 適量", lx)                   # 主要食材寫適量：不給克數，不讓營養可信度被高估
+    assert p.name == "豬五花肉" and p.grams is None
+    assert parse_line("水 適量", lx).grams is None
+    assert parse_line("沙拉油 1鍋", lx).grams is None   # 一鍋油不猜
+
+
+# ---------------- 營養：纖維、鈉、炸油、份數 ----------------
+def test_nutrition_fiber_sodium_and_fry_oil():
+    from tsfe import nutrition
+    table = {"雞肉": {"kcal": 200, "protein": 18, "fat": 14, "carb": 0, "fiber": 0, "sodium": 70},
+             "地瓜粉": {"kcal": 350, "protein": 0, "fat": 0, "carb": 86, "fiber": 1, "sodium": 10},
+             "食用油": {"kcal": 884, "protein": 0, "fat": 100, "carb": 0, "fiber": 0, "sodium": 0}}
+    items = [("雞肉", 400), ("地瓜粉", 100), ("食用油", 460)]
+    fried = nutrition.recipe_nutrition(items, 2, True, table)
+    assert fried["sodium"] == round((400 * 0.7 + 100 * 0.1) / 2, 1) and fried["fiber"] == 0.5
+    oil = 500 * 0.10 * 8.84   # 炸油不整鍋計入，只算吸油
+    assert abs(fried["kcal"] - (800 + 350 + oil) / 2) < 1
+    not_fried = nutrition.recipe_nutrition(items, 2, False, table)
+    assert not_fried["kcal"] > fried["kcal"] * 1.5   # 不是炸物時，油照實計入
+    # 一大鍋寫 1 人份：每人份超過上限時依總重重估份數
+    big = nutrition.recipe_nutrition([("雞肉", 1400)], 1, False, table)
+    assert big["kcal"] < 2800
+
+
+def test_schema_migration(tmp_path):
+    import sqlite3
+    from tsfe import db
+    con = sqlite3.connect(tmp_path / "old.sqlite")
+    con.executescript("CREATE TABLE recipe_ingredient (id INTEGER PRIMARY KEY, recipe_id INTEGER, raw TEXT, name TEXT, qty REAL, unit TEXT, grams REAL, is_optional INTEGER);"
+                      "CREATE TABLE dish_nutrition (dish_id TEXT PRIMARY KEY, kcal REAL, protein REAL, fat REAL, carb REAL, confidence TEXT, n_recipes INTEGER);")
+    db.init(con)
+    assert "basis" in {r[1] for r in con.execute("PRAGMA table_info(recipe_ingredient)")}
+    assert {"fiber", "sodium"} <= {r[1] for r in con.execute("PRAGMA table_info(dish_nutrition)")}
+    assert con.execute("SELECT count(*) FROM recipe_equipment").fetchone()[0] == 0
+
+
+# ---------------- 廚具（改寫自 tw_street_food_re） ----------------
+def test_equipment_of():
+    eq = analysis.equipment_of("電鍋滷肉", ["五花肉切丁", "放入內鍋，外鍋 2 杯水蒸到跳起"])
+    assert eq == ["電鍋"]
+    assert analysis.equipment_of("鹹酥雞", ["油溫 170 度下鍋炸至金黃"]) == ["平底鍋／炒鍋"]
+    assert analysis.equipment_of("氣炸鹹酥雞", ["放入氣炸鍋 180 度 12 分鐘"]) == ["氣炸鍋"]
+    assert "湯鍋" in analysis.equipment_of("燙青菜", ["水滾後汆燙 1 分鐘"])
+    assert analysis.equipment_of("涼拌小黃瓜", ["小黃瓜拍碎", "加醬油、醋拌勻"]) == []
+    assert analysis.can_make_with(["蒸籠／蒸鍋"], {"電鍋"})          # 電鍋可以代替蒸籠
+    assert not analysis.can_make_with(["烤箱"], {"電鍋"})
+
+
+def test_nlqa_equipment():
+    p = nlqa.parse("只有電鍋，想吃飯", lx)
+    assert any(c.kind == "equip_only" and c.value == ["電鍋"] for c in p.conds)
+    assert not any(c.kind == "method" for c in p.conds)
+    p = nlqa.parse("我有氣炸鍋和雞腿", lx)
+    assert any(c.kind == "equip" and c.value == "氣炸鍋" for c in p.conds)
+    assert not any(c.kind in ("method", "category") for c in p.conds)   # 不是「炸」也不是鍋物
+    p = nlqa.parse("沒有烤箱，想做點心", lx)
+    assert any(c.kind == "equip_not" and c.value == "烤箱" for c in p.conds)
+
+
+def test_equipment_check():
+    from tsfe.search import Dish
+    d = Dish("X", "測試", "飯類", "台灣小吃", "", [], [], set(), equip_sets=[["平底鍋／炒鍋", "湯鍋"], ["電鍋"], ["電鍋"]])
+    C = nlqa.Cond
+    assert Engine.check(d, C("equip_only", ["電鍋"], True, "")) is True
+    assert Engine.check(d, C("equip_only", ["烤箱"], True, "")) is False
+    assert Engine.check(d, C("equip", "電鍋", True, "")) is True       # 三份中兩份
+    assert Engine.check(d, C("equip", "湯鍋", True, "")) is True       # 三成以上
+    assert Engine.check(d, C("equip", "氣炸鍋", True, "")) is False
+    assert Engine.check(d, C("equip_not", "電鍋", True, "")) is True   # 有一份不用電鍋
+    empty = Dish("Y", "沒有食譜", "飯類", "台灣小吃", "", [], [], set())
+    assert Engine.check(empty, C("equip_only", ["電鍋"], True, "")) is None
+
+
+# ---------------- 飯類熱量：生米和煮熟的白飯分開算 ----------------
+def test_cooked_rice_nutrition_key():
+    from tsfe.ingredients import nutrition_key
+    assert parse_line("白飯 2碗", lx).name == "白米"            # 搜尋、冰箱推薦仍是同一樣食材
+    assert nutrition_key("白米", "白飯 2碗") == "白飯"
+    assert nutrition_key("白米", "熟白飯-3碗") == "白飯"
+    assert nutrition_key("白米", "白米 2杯") == "白米"
+    assert nutrition_key("白米", "生白米 1杯") == "白米"
+    assert nutrition_key("白米", "蓬萊米粉 100g") == "白米"
+    assert parse_line("白米醋 1大匙", lx).name == "醋"
+
+
+def test_tfda_automap_prefers_raw_rice_and_white_sugar():
+    from tsfe.nutri_fetch import PREFER, _best_tfda
+    idx = [("A0550601", "白飯", "白米飯、白米"), ("A0500201", "粳米(台稉9號)", "蓬萊米、白米"),
+           ("N0100101", "白砂糖", "砂糖"), ("N0300101", "果糖", "")]
+    names = ["白米", "米", "白飯", "蓬萊米", "粳米", "白米飯"]
+    assert _best_tfda(names, idx)[0] == "A0500201"              # 煮熟的白飯加分，不再搶走生米
+    assert _best_tfda(["白飯", "白米飯"], idx)[0] == "A0550601"   # 白飯本身就是熟的
+    assert _best_tfda(PREFER["糖"], idx, with_score=True)[0] == "N0100101"

@@ -27,6 +27,16 @@
   T.setTheme = (t) => { t = t === 'g' ? 'g' : 'b'; document.documentElement.dataset.theme = t; try { localStorage.setItem('tsfe_theme', t); } catch (e) {} };
   if (!document.documentElement.dataset.theme) document.documentElement.dataset.theme = (() => { try { return localStorage.getItem('tsfe_theme') === 'g' ? 'g' : 'b'; } catch (e) { return 'b'; } })();
 
+  /* ---------------- 我的廚房（慣用廚具、常備食材，只存在這台瀏覽器） ---------------- */
+  const KITCHEN_KEY = 'tsfe_kitchen';
+  T.kitchen = () => {
+    try {
+      const k = JSON.parse(localStorage.getItem(KITCHEN_KEY) || '{}');
+      return { equipment: Array.isArray(k.equipment) ? k.equipment.map(String) : [], pantry: Array.isArray(k.pantry) ? k.pantry.map(String) : [] };
+    } catch (e) { return { equipment: [], pantry: [] }; }
+  };
+  T.setKitchen = (k) => { try { localStorage.setItem(KITCHEN_KEY, JSON.stringify({ equipment: k.equipment || [], pantry: k.pantry || [] })); return true; } catch (e) { return false; } };
+
   /* ---------------- 圖示（食材線稿，自繪） ---------------- */
   const D = {
     garlic: '<path d="M24 8c-2 4-10 8-10 18a10 10 0 0 0 20 0c0-10-8-14-10-18z"/><path d="M24 16v20M19 22c1.5 6 1.5 10 0 14M29 22c-1.5 6-1.5 10 0 14"/>',
@@ -103,7 +113,12 @@
     if (DATA) return DATA;
     const [dishes, ing, meta] = await Promise.all(['data/dishes.json', 'data/ingredients.json', 'data/meta.json'].map((u) => fetch(u).then((r) => r.json())));
     const names = {};
-    dishes.forEach((d) => { [d.name, ...d.aliases].forEach((n) => { if (!(n in names)) names[n] = d.id; }); d.coreSet = new Set(d.core); });
+    // 每份食譜的廚具：export_web.py 把名稱編成 meta.equipment 的位置字元（"01" → 平底鍋／炒鍋、湯鍋）
+    const EQ = meta.equipment || [];
+    dishes.forEach((d) => {
+      [d.name, ...d.aliases].forEach((n) => { if (!(n in names)) names[n] = d.id; }); d.coreSet = new Set(d.core);
+      d.equipSets = (d.equip || []).map((code) => [...code].map((ch) => EQ[parseInt(ch, 36)]).filter(Boolean));
+    });
     const aliasKeys = Object.keys(ing.alias).sort((a, b) => b.length - a.length);
     let wiki = {};
     try { const r = await fetch('data/wiki_photos.json'); if (r.ok) wiki = await r.json(); } catch (e) { wiki = {}; }
@@ -149,6 +164,30 @@
   // 素食（蛋奶素）：排除這些大類與葷料
   const MEAT_GROUPS = ['豬肉類', '禽肉類', '牛羊肉類', '海鮮水產', '魚漿製品'];
   const MEAT_EXTRA = ['叉燒', '培根', '火腿', '肉燥', '肉鬆', '臘腸', '貢丸', '香腸', '豬血糕', '餛飩', '豬油', '糯米腸', '蠔油', '魚露', '雞高湯', '柴魚', '扁魚', '蝦皮', '蝦米', '干貝'];
+  // 廚具：和 tsfe/nlqa.py 的 EQUIP_WORDS、parse_equipment 相同
+  const EQUIP_WORDS = { '平底鍋／炒鍋': '平底鍋|炒鍋|不沾鍋|炒菜鍋', 湯鍋: '湯鍋|燉鍋|鑄鐵鍋|砂鍋', 電鍋: '電鍋|電子鍋', '蒸籠／蒸鍋': '蒸籠|蒸鍋|蒸爐',
+    烤箱: '小?烤箱', 氣炸鍋: '氣炸鍋|氣炸', 微波爐: '微波爐|微波', '果汁機／調理機': '果汁機|調理機|料理機', 壓力鍋: '壓力鍋|快鍋|萬用鍋',
+    '攪拌機／打蛋器': '攪拌機|打蛋器', '專用機器／模具': '鬆餅機|章魚燒機|雞蛋糕機' };
+  const EQUIP_NEG = '(?:沒有|沒|不用|不想用|不要用|不使用|不需要用?|不必用?|免用?|無)\\s*(?:到|開)?';
+  T.parseEquipment = (t) => {
+    const out = [], owned = [];
+    const only = /只有([^,，。；;!！?？]*)/.exec(t);
+    const oS = only ? only.index + 2 : -1, oE = only ? only.index + only[0].length : -1;
+    Object.entries(EQUIP_WORDS).forEach(([eq, pat]) => {
+      const m = new RegExp(pat).exec(t); if (!m) return;
+      const span = [m.index, m.index + m[0].length];
+      if (new RegExp(EQUIP_NEG + '(?:' + pat + ')').test(t)) out.push([{ kind: 'equip_not', value: eq, hard: true, text: '不用' + eq }, span]);
+      else if (only && oS <= m.index && m.index < oE) { owned.push(eq); out.push([null, span]); }
+      else if (new RegExp('(?:用|有|拿|靠)[^,，。；;]{0,8}?(?:' + pat + ')').test(t) || new RegExp('^(?:' + pat + ')(?:料理|食譜|做的|可以做的?|能做的?)?(?:什麼|甚麼)?$').test(t.replace(/[ 。.!！?？]+$/, '')))
+        out.push([{ kind: 'equip', value: eq, hard: true, text: '用到' + eq }, span]);
+    });
+    if (owned.length) out.push([{ kind: 'equip_only', value: owned, hard: true, text: '只用' + owned.join('、') + '就做得出來' }, [oS, oE]]);
+    return out;
+  };
+  // 食譜需要的廚具都在 owned 裡（電鍋可以代替蒸籠、壓力鍋可以代替湯鍋；tsfe/analysis.py 的 can_make_with）
+  T.canMakeWith = (needed, owned) => { const sub = DATA.meta.equip_substitute || {}; return needed.every((e) => owned.includes(e) || (sub[e] || []).some((x) => owned.includes(x))); };
+  T.equipShare = (d, e) => (d.equipSets && d.equipSets.length ? d.equipSets.filter((s) => s.includes(e)).length / d.equipSets.length : 0);
+
   const num = (s) => { if (/^\d+(\.\d+)?$/.test(s)) return +s; if (!s) return null; if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? CN[a] || 1 : 1) * 10 + (b ? CN[b] || 0 : 0); } return CN[s[0]] ?? null; };
 
   T.parse = (query) => {
@@ -162,6 +201,8 @@
     Object.keys(DATA.names).sort((a, b) => b.length - a.length).forEach((n) => {
       const i = t.indexOf(T.norm(n)); if (n.length >= 2 && i >= 0 && !isUsed(i)) add('dish', DATA.names[n], false, '料理：' + n, [i, i + n.length]);
     });
+    // 廚具：要比做法、分類早（「氣炸鍋」不是「炸」也不是鍋物）
+    T.parseEquipment(t).forEach(([c, span]) => { if (c) conds.push(c); used.push(span); });
     // 鄉鎮地名（鹽水、關廟…）：當成所屬縣市的地區條件，不拆成食材（「鹽水」不是鹽和水）
     Object.keys(M.places || {}).sort((a, b) => b.length - a.length).forEach((pl) => {
       let i = -1;
@@ -287,6 +328,10 @@
       case 'veg_main': return T.vegShare(d, v) >= 0.5;
       case 'difficulty': return d.difficulty == null ? null : d.difficulty === v;
       case 'dish': return d.id === v;
+      // 廚具：沒有食譜的料理無法判斷（tsfe/search.py 的 check 相同）
+      case 'equip': { if (!(d.equipSets || []).length) return null; const sh = Math.max(...[].concat(v).map((e) => T.equipShare(d, e))); return sh >= 0.3 ? true : sh > 0 ? null : false; }
+      case 'equip_only': return (d.equipSets || []).length ? d.equipSets.some((s) => T.canMakeWith(s, v)) : null;
+      case 'equip_not': return (d.equipSets || []).length ? d.equipSets.some((s) => !s.includes(v)) : null;
       default:
         if (c.kind.endsWith('_not')) { const k = c.kind.slice(0, -4); return !(tags[k] || []).includes(v) && !d.methods.includes(v); }
         return null;
@@ -353,7 +398,7 @@
     let hard = conds.filter((c) => c.hard), soft = conds.filter((c) => !c.hard);
     const relaxed = [];
     // 時間、份數、熱量、難易度沒有資料的料理：先只留「確定符合」的；確定符合的不到 3 道，才把資料不足的也算進來
-    const DATA_KINDS = ['minutes', 'servings', 'kcal', 'difficulty', 'include'];
+    const DATA_KINDS = ['minutes', 'servings', 'kcal', 'difficulty', 'include', 'equip', 'equip_only', 'equip_not'];
     const keepStrict = (strict) => dishes.map((d) => hard.every((c) => { const r = T.check(d, c); return strict && DATA_KINDS.includes(c.kind) ? r === true : r !== false; }));
     const keepOf = () => { const k = keepStrict(true); return k.filter(Boolean).length >= 3 ? k : keepStrict(false); };
     let keep = keepOf();
@@ -374,7 +419,12 @@
       if (ok.length) why.push('符合：' + ok.join('、'));
       const softOk = soft.filter((c) => c.kind !== 'dish' && T.check(d, c) === true).map((c) => c.text);
       if (softOk.length) why.push('也符合：' + softOk.join('、'));
-      hard.forEach((c) => { if (DATA_KINDS.includes(c.kind) && c.kind !== 'include' && T.check(d, c) == null) warn.push(c.text + '：資料不足，無法確認'); });
+      hard.forEach((c) => {
+        if (!DATA_KINDS.includes(c.kind) || c.kind === 'include' || T.check(d, c) != null) return;
+        if (c.kind === 'equip' && (d.equipSets || []).length) warn.push(`只有少數食譜用到${[].concat(c.value).join('、')}（${d.equipSets.length} 篇中 ${d.equipSets.filter((x) => [].concat(c.value).some((e) => x.includes(e))).length} 篇）`);
+        else if (c.kind.startsWith('equip')) warn.push(c.text + (d.n_recipes ? '：廚具資料還沒建立，無法確認' : '：還沒有食譜資料，無法確認廚具'));
+        else warn.push(c.text + '：資料不足，無法確認');
+      });
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
       if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
@@ -396,11 +446,16 @@
   /* ---------------- 冰箱食材 ---------------- */
   // 辛香料（蒜頭、薑、辣椒）：多數家庭常備，可選擇視為已有，不讓炒青菜只因為缺蒜頭就排到「還差一點」
   T.AROMATICS = ['蒜頭', '薑', '辣椒'];
-  T.fridge = (input, usePantry = true, maxMissing = 2, useAromatics = true) => {
+  /* opts.extra：另外視為已有的食材（我的廚房的常備食材）；opts.equipment：只留用這些廚具做得出來的料理
+   * （沒有食譜、無法判斷廚具的料理保留，標 equipUnknown） */
+  T.fridge = (input, usePantry = true, maxMissing = 2, useAromatics = true, opts = {}) => {
     // 先依逗號、頓號、空白切開，再正規化（正規化會去掉空白，先做會把「雞蛋 番茄」黏成一個詞）
     const words = (Array.isArray(input) ? input : String(input || '').split(/[,，;；、\s　]+/)).map((w) => w.trim()).filter(Boolean);
     const have = new Set(), mapped = [], unknown = [];
     words.forEach((w) => { const c = canon(w); if (c) { have.add(c); if (w !== c) mapped.push(`${w} → ${c}`); } else unknown.push(w); });
+    const stock = new Set();   // 常備食材：算已有，但不算「你有的食材」，避免只靠常備品就排進來
+    (opts.extra || []).forEach((w) => { const c = canon(w); if (c && !have.has(c)) { have.add(c); stock.add(c); } });
+    const eqOnly = opts.equipment && opts.equipment.length ? { kind: 'equip_only', value: opts.equipment } : null;
     const pantry = new Set(DATA.meta.pantry);
     if (usePantry) pantry.forEach((x) => have.add(x));
     if (useAromatics) T.AROMATICS.forEach((x) => { have.add(x); pantry.add(x); });
@@ -412,14 +467,16 @@
       if (!core.length) return;
       const missing = core.filter((x) => !have.has(x));
       const got = core.filter((x) => have.has(x));
-      if (!got.length) return;
+      if (!got.some((x) => !stock.has(x))) return;
+      const eqOk = eqOnly ? T.check(d, eqOnly) : true;
+      if (eqOk === false) return;
       const extra = (d.sauces || []).filter((x) => !have.has(x));
-      const item = { ...d, have: got, missing, extra, coverage: got.length / core.length };
+      const item = { ...d, have: got.filter((x) => !stock.has(x)), stock: got.filter((x) => stock.has(x)), missing, extra, coverage: got.length / core.length, equipUnknown: eqOk == null };
       if (!missing.length) ready.push(item); else if (missing.length <= maxMissing) almost.push(item);
     });
     ready.sort((a, b) => b.have.length - a.have.length || b.coverage - a.coverage);
     almost.sort((a, b) => a.missing.length - b.missing.length || b.coverage - a.coverage);
-    return { have: [...have].filter((x) => !pantry.has(x)), mapped, unknown, ready, almost };
+    return { have: [...have].filter((x) => !pantry.has(x) && !stock.has(x)), stock: [...stock], mapped, unknown, ready, almost };
   };
 
   /* ---------------- 瀏覽器內 CLIP（照片搜尋、外觀相似） ----------------

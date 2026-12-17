@@ -38,6 +38,10 @@
     <div class="frow"><span class="k">風味</span><span id="f-flavor"></span></div>
     <div class="frow"><span class="k">做法</span><span id="f-method"></span></div>
     <div class="frow"><span class="k">分類</span><span id="f-category"></span></div>
+    <div class="frow" id="eq-row"><span class="k">廚具</span><span id="f-equip"></span></div>
+    <div class="frow" id="own-row"><label class="muted" style="display:flex;gap:8px;align-items:center;font-size:14px">
+      <input type="checkbox" id="own" style="width:18px;height:18px;accent-color:#36E2D6">只顯示我的廚具做得出來的 <span id="own-sum"></span></label>
+      <a href="fridge.html#kitchen" style="font-size:14px;margin-left:10px">設定我的廚房</a></div>
   </div>
 </div></div>
 
@@ -45,7 +49,7 @@
   <p class="empty">載入料理資料中…</p>
 </main>
 
-<script src="assets/app.js?v=20261215d"></script>
+<script src="assets/app.js?v=20261217a"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -56,7 +60,8 @@
   const M = D.meta;
 
   // 篩選列：按一下切換，視為硬條件
-  const state = { scope: '台灣小吃', time: null, texture: new Set(), flavor: new Set(), method: new Set(), category: new Set() };
+  const state = { scope: '台灣小吃', time: null, texture: new Set(), flavor: new Set(), method: new Set(), category: new Set(), equip: new Set(), own: false };
+  const K = T.kitchen();
   const chips = (el, items, key, single) => {
     $(el).innerHTML = items.map(([v, l]) => `<button type="button" class="chip" data-k="${key}" data-v="${esc(v)}" aria-pressed="false">${esc(l)}</button> `).join('');
     $(el).addEventListener('click', (e) => {
@@ -73,6 +78,11 @@
   chips('#f-flavor', [...M.flavors, ...M.intensity].map((x) => [x, x]), 'flavor');
   chips('#f-method', M.methods.map((x) => [x, x]), 'method');
   chips('#f-category', cats.map((x) => [x, x]), 'category');
+  if (M.equipment) chips('#f-equip', M.equipment.map((x) => [x, x]), 'equip'); else { $('#eq-row').hidden = true; $('#own-row').hidden = true; }
+  // 只顯示我的廚具做得出來的：用「我的廚房」（冰箱食材頁設定，存在這台瀏覽器）
+  $('#own-sum').textContent = K.equipment.length ? `（${K.equipment.join('、')}）` : '（還沒設定我的廚房）';
+  $('#own').disabled = !K.equipment.length;
+  $('#own').addEventListener('change', () => { state.own = $('#own').checked; run(); });
   function paint() {
     document.querySelectorAll('.filters .chip').forEach((b) => {
       const k = b.dataset.k, v = b.dataset.v;
@@ -88,12 +98,14 @@
     state.flavor.forEach((v) => c.push({ kind: M.intensity.includes(v) ? 'intensity' : 'flavor', value: v, hard: true, text: (M.intensity.includes(v) ? '' : '風味：') + v }));
     state.method.forEach((v) => c.push({ kind: 'method', value: v, hard: true, text: '做法：' + v }));
     if (state.category.size) c.push({ kind: 'category_any', value: [...state.category], hard: true, text: '分類：' + [...state.category].join('／') });
+    if (state.equip.size) c.push({ kind: 'equip', value: [...state.equip], hard: true, text: '用到' + [...state.equip].join('或') });
+    if (state.own && K.equipment.length) c.push({ kind: 'equip_only', value: K.equipment, hard: true, text: '我的廚具做得出來' });
     return c;
   };
 
 
   // 範例問題
-  const EX = ['我想找一道適合兩個人吃、含有海鮮，而且製作時間不超過 30 分鐘的台灣料理。', '不要辣的豬肉料理，最好是Q彈的', '台南的特色小吃', '酥脆的炸物點心', '冬天暖身的藥膳鍋'];
+  const EX = ['我想找一道適合兩個人吃、含有海鮮，而且製作時間不超過 30 分鐘的台灣料理。', '不要辣的豬肉料理，最好是Q彈的', '台南的特色小吃', '只有電鍋，想吃飯', '我有氣炸鍋和雞腿', '冬天暖身的藥膳鍋'];
   $('#examples').insertAdjacentHTML('beforeend', EX.map((q) => `<button type="button">${esc(q.length > 18 ? q.slice(0, 18) + '…' : q)}</button>`).join(''));
   $('#examples').addEventListener('click', (e) => { const i = [...$('#examples').querySelectorAll('button')].indexOf(e.target); if (i >= 0) { $('#q').value = EX[i]; run(); } });
 
@@ -171,7 +183,7 @@
   $('#sform').addEventListener('submit', (e) => { e.preventDefault(); removed.clear(); run(); });
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); removed.clear(); run(); } });
   // 搜尋條件記在網址上：從料理頁按「上一頁」回來時，結果還在；網址也能分享
-  const LIST = { texture: 'tx', flavor: 'fl', method: 'mt', category: 'cat' };
+  const LIST = { texture: 'tx', flavor: 'fl', method: 'mt', category: 'cat', equip: 'eq' };
   function saveUrl(text) {
     const u = new URLSearchParams();
     if (text) u.set('q', text);
@@ -180,6 +192,7 @@
     if (state.time) u.set('time', state.time);
     Object.entries(LIST).forEach(([k, p]) => { if (state[k].size) u.set(p, [...state[k]].join(',')); });
     if (removed.size) u.set('rm', [...removed].join('|'));
+    if (state.own) u.set('own', '1');
     try { history.replaceState(null, '', location.pathname + (u.toString() ? '?' + u : '')); } catch (e) {}
   }
   const up = new URLSearchParams(location.search);
@@ -187,11 +200,12 @@
   if (up.get('time')) state.time = up.get('time');
   Object.entries(LIST).forEach(([k, p]) => { (up.get(p) || '').split(',').filter(Boolean).forEach((v) => state[k].add(v)); });
   (up.get('rm') || '').split('|').filter(Boolean).forEach((t) => removed.add(t));
-  if ([...Object.values(LIST)].some((p) => up.get(p))) { $('#more-box').classList.add('open'); $('#more').setAttribute('aria-expanded', true); $('#more').textContent = '收起篩選 ▴'; }
+  if (up.get('own') === '1' && K.equipment.length) { state.own = true; $('#own').checked = true; }
+  if ([...Object.values(LIST)].some((p) => up.get(p)) || state.own) { $('#more-box').classList.add('open'); $('#more').setAttribute('aria-expanded', true); $('#more').textContent = '收起篩選 ▴'; }
   paint();
   const qp = up.get('q');
   $('#q').value = qp || '';   // 搜尋框預設保持空白；只有網址帶 ?q=（或其他條件）時才帶入並搜尋
-  if (qp || up.get('time') || Object.values(LIST).some((p) => up.get(p))) run();
+  if (qp || up.get('time') || state.own || Object.values(LIST).some((p) => up.get(p))) run();
   else $('#main').innerHTML = '<p class="empty">輸入一句話、食材，或上傳一張照片開始搜尋。</p>';
 })();
 </script>

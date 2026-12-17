@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import analysis, config, nutrition
 from .db import split
-from .ingredients import is_section, parse_line, split_line
+from .ingredients import is_section, nutrition_key, parse_line, split_line
 from .lexicon import load
 
 
@@ -222,27 +222,39 @@ def parse_recipes(con, **_):
                 if is_section(line):
                     continue
                 p = parse_line(line, lx)
-                con.execute("INSERT INTO recipe_ingredient(recipe_id,raw,name,qty,unit,grams,is_optional) VALUES(?,?,?,?,?,?,?)",
-                            (rid, p.raw, p.name, p.qty, p.unit, p.grams, int(p.optional)))
+                con.execute("INSERT INTO recipe_ingredient(recipe_id,raw,name,qty,unit,grams,is_optional,basis) VALUES(?,?,?,?,?,?,?,?)",
+                            (rid, p.raw, p.name, p.qty, p.unit, p.grams, int(p.optional), p.basis))
             for i, s in enumerate(steps, 1):
                 m = analysis.step_digest(s, lx)
                 con.execute("INSERT INTO recipe_step VALUES(?,?,?,?,?,?,?,?)",
                             (rid, i, s, m["heat"], m["tool"], m["minutes"], "、".join(m["actions"]), "、".join(m["items"])))
-            for m in analysis.methods_of(steps):
+            methods = analysis.methods_of(steps)
+            for m in methods:
                 con.execute("INSERT OR IGNORE INTO recipe_method VALUES(?,?)", (rid, m))
+            for e in analysis.equipment_of(r["title"], steps, methods):
+                con.execute("INSERT OR IGNORE INTO recipe_equipment(recipe_id, equipment) VALUES(?,?)", (rid, e))
             n += 1
     return {"recipes": n, "dropped_unrelated": dropped}
 
 
 def normalize(con, **_):
-    """補齊：重新對應先前對不到的食材（同義詞表更新後）、估計缺少的製作時間。"""
+    """補齊：用目前的同義詞表與份量換算表重新解析所有食材行（表更新後舊食譜也跟著更新）、
+    重算每份食譜的廚具、估計缺少的製作時間。"""
     lx = load()
-    fixed = 0
-    for r in con.execute("SELECT id, raw FROM recipe_ingredient WHERE name IS NULL").fetchall():
+    fixed = regrams = 0
+    for r in con.execute("SELECT id, raw, name, qty, unit, grams, basis FROM recipe_ingredient").fetchall():
         p = parse_line(r["raw"], lx)
-        if p.name:
-            con.execute("UPDATE recipe_ingredient SET name=?, qty=?, unit=?, grams=? WHERE id=?", (p.name, p.qty, p.unit, p.grams, r["id"]))
-            fixed += 1
+        if (p.name, p.qty, p.unit, p.grams, p.basis) != (r["name"], r["qty"], r["unit"], r["grams"], r["basis"]):
+            con.execute("UPDATE recipe_ingredient SET name=?, qty=?, unit=?, grams=?, basis=? WHERE id=?",
+                        (p.name, p.qty, p.unit, p.grams, p.basis, r["id"]))
+            fixed += bool(p.name and not r["name"])
+            regrams += bool(p.grams and not r["grams"])
+    con.execute("DELETE FROM recipe_equipment")
+    for r in con.execute("SELECT id, title FROM recipe").fetchall():
+        steps = [x[0] for x in con.execute("SELECT text FROM recipe_step WHERE recipe_id=? ORDER BY no", (r["id"],))]
+        methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
+        con.executemany("INSERT OR IGNORE INTO recipe_equipment(recipe_id, equipment) VALUES(?,?)",
+                        [(r["id"], e) for e in analysis.equipment_of(r["title"], steps, methods)])
     est = 0
     for r in con.execute("SELECT id FROM recipe WHERE minutes IS NULL").fetchall():
         steps = [x[0] for x in con.execute("SELECT text FROM recipe_step WHERE recipe_id=? ORDER BY no", (r["id"],))]
@@ -253,7 +265,7 @@ def normalize(con, **_):
     unmapped = con.execute("SELECT raw, count(*) c FROM recipe_ingredient WHERE name IS NULL GROUP BY raw ORDER BY c DESC LIMIT 30").fetchall()
     if unmapped:
         print("最常對不到的食材寫法（考慮加進同義詞表）：", "、".join(f"{u['raw']}×{u['c']}" for u in unmapped))
-    return {"remapped": fixed, "time_estimated": est}
+    return {"remapped": fixed, "new_grams": regrams, "time_estimated": est}
 
 
 def filter_images(con, min_side: int = 256, max_ratio: float = 2.5, **_):
@@ -288,19 +300,21 @@ def nutrition_compute(con, **_):
     minor = {n for n, g in lx.group.items() if g in ("調味料", "中藥材與香料")} | config.PANTRY
     per_dish: dict[str, list] = {}
     for r in con.execute("SELECT id, dish_id, servings FROM recipe").fetchall():
-        items = [(x["name"], x["grams"]) for x in con.execute("SELECT name, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
+        # 白米寫成「白飯」時用煮熟的白飯計算（tsfe/ingredients.py 的 nutrition_key）
+        items = [(nutrition_key(x["name"], x["raw"]), x["grams"])
+                 for x in con.execute("SELECT name, raw, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
         methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
         res = nutrition.recipe_nutrition(items, r["servings"], analysis.main_method(methods) == "炸", table, minor)
         if res:
-            con.execute("INSERT OR REPLACE INTO recipe_nutrition VALUES(?,?,?,?,?,?)",
-                        (r["id"], res["kcal"], res["protein"], res["fat"], res["carb"], res["coverage"]))
+            con.execute("INSERT OR REPLACE INTO recipe_nutrition(recipe_id,kcal,protein,fat,carb,coverage,fiber,sodium) VALUES(?,?,?,?,?,?,?,?)",
+                        (r["id"], res["kcal"], res["protein"], res["fat"], res["carb"], res["coverage"], res["fiber"], res["sodium"]))
             per_dish.setdefault(r["dish_id"], []).append(res)
     n = 0
     for dish_id, rows in per_dish.items():
         s = nutrition.dish_summary(rows)
         if s:
-            con.execute("INSERT OR REPLACE INTO dish_nutrition VALUES(?,?,?,?,?,?,?)",
-                        (dish_id, s["kcal"], s["protein"], s["fat"], s["carb"], s["confidence"], s["n_recipes"]))
+            con.execute("INSERT OR REPLACE INTO dish_nutrition(dish_id,kcal,protein,fat,carb,confidence,n_recipes,fiber,sodium) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (dish_id, s["kcal"], s["protein"], s["fat"], s["carb"], s["confidence"], s["n_recipes"], s["fiber"], s["sodium"]))
             n += 1
     return {"dishes": n}
 
