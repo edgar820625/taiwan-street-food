@@ -62,9 +62,41 @@ MEAT_EXTRA = {"叉燒", "培根", "火腿", "肉燥", "肉鬆", "臘腸", "貢�
               "蠔油", "魚露", "雞高湯", "柴魚", "扁魚", "蝦皮", "蝦米", "干貝"}
 
 
+# 廚具（名稱和 tsfe/analysis.py 的 EQUIPMENT 相同；網站 docs/assets/app.js 的 EQUIP_WORDS 相同）
+# 改寫自 mark82123/tw_street_food_re 的 food/nlq.py：
+#   「我有氣炸鍋」「用電鍋做」→ 要用到（equip）；「只有電鍋」→ 只用這些廚具就做得出來（equip_only）；「沒有烤箱」→ 不能用到（equip_not）
+EQUIP_WORDS = {"平底鍋／炒鍋": r"平底鍋|炒鍋|不沾鍋|炒菜鍋", "湯鍋": r"湯鍋|燉鍋|鑄鐵鍋|砂鍋", "電鍋": r"電鍋|電子鍋",
+               "蒸籠／蒸鍋": r"蒸籠|蒸鍋|蒸爐", "烤箱": r"小?烤箱", "氣炸鍋": r"氣炸鍋|氣炸", "微波爐": r"微波爐|微波",
+               "果汁機／調理機": r"果汁機|調理機|料理機", "壓力鍋": r"壓力鍋|快鍋|萬用鍋",
+               "攪拌機／打蛋器": r"攪拌機|打蛋器", "專用機器／模具": r"鬆餅機|章魚燒機|雞蛋糕機"}
+EQUIP_NEG = r"(?:沒有|沒|不用|不想用|不要用|不使用|不需要用?|不必用?|免用?|無)\s*(?:到|開)?"
+
+
+def parse_equipment(t: str) -> list[tuple["Cond", tuple[int, int]]]:
+    """t 是正規化後的查詢。回傳 [(條件, 在 t 裡的位置)]。"""
+    out = []
+    only = re.search(r"只有([^,，。；;!！?？]*)", t)
+    owned = []
+    for eq, pat in EQUIP_WORDS.items():
+        m = re.search(pat, t)
+        if not m:
+            continue
+        if re.search(EQUIP_NEG + "(?:" + pat + ")", t):
+            out.append((Cond("equip_not", eq, True, f"不用{eq}"), m.span()))
+        elif only and only.start(1) <= m.start() < only.end(1):
+            owned.append(eq)
+            out.append((None, m.span()))
+        elif re.search(r"(?:用|有|拿|靠)[^,，。；;]{0,8}?(?:" + pat + ")", t) or \
+                re.fullmatch(r"(?:" + pat + r")(?:料理|食譜|做的|可以做的?|能做的?)?(?:什麼|甚麼)?", t.strip(" 。.!！?？")):
+            out.append((Cond("equip", eq, True, f"用到{eq}"), m.span()))
+    if owned:
+        out.append((Cond("equip_only", owned, True, "只用" + "、".join(owned) + "就做得出來"), only.span(1)))
+    return out
+
+
 @dataclass
 class Cond:
-    kind: str           # scope / category / region / include / exclude / minutes / servings / kcal / texture / flavor / aroma / intensity / method / difficulty
+    kind: str           # scope / category / region / include / exclude / minutes / servings / kcal / texture / flavor / aroma / intensity / method / difficulty / equip / equip_only / equip_not
     value: object
     hard: bool
     text: str           # 給介面顯示的文字
@@ -127,6 +159,11 @@ def parse(query: str, lx: Lexicon | None = None, dish_names: dict[str, str] | No
         if len(name) >= 2 and i >= 0 and not any(s <= i < e for s, e in used):
             p.conds.append(Cond("dish", dish_names[name], False, f"料理：{name}"))
             used.append((i, i + len(norm(name))))
+    # 廚具：要比做法、分類早（「氣炸鍋」不是「炸」也不是鍋物）
+    for c, span in parse_equipment(t):
+        if c is not None:
+            p.conds.append(c)
+        used.append(span)
     # 鄉鎮地名（鹽水、關廟…）：當成所屬縣市的地區條件，不拆成食材（「鹽水」不是鹽和水）
     from .lexicon import PLACES, is_place_at
     for place in sorted(PLACES, key=len, reverse=True):

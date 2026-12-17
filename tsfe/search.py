@@ -45,6 +45,10 @@ class Dish:
     sauces: set[str] = field(default_factory=set)    # 主要食材裡屬於醬料、調味料的（不必備，但會提示）
     n_recipes: int = 0
     ratio: dict[str, float] = field(default_factory=dict)   # 食材出現在幾成食譜裡
+    equip_sets: list[list[str]] = field(default_factory=list)   # 每份食譜用到的廚具（沒有食譜就是空的）
+
+    def equip_share(self, e: str) -> float:
+        return sum(e in s for s in self.equip_sets) / len(self.equip_sets) if self.equip_sets else 0.0
 
     def ing_weight(self, i: str) -> float:
         """含某食材的程度：核心食材或名稱裡有 1；其他依出現在幾成食譜（只在一份變化版食譜出現的很低）。"""
@@ -184,12 +188,16 @@ class Engine:
             for t in con.execute("SELECT kind, tag FROM dish_tag WHERE dish_id=?", (r["id"],)):
                 tags.setdefault(t["kind"], []).append(t["tag"])
             n = con.execute("SELECT * FROM dish_nutrition WHERE dish_id=?", (r["id"],)).fetchone()
+            eq: dict[int, list[str]] = {rid: [] for (rid,) in con.execute("SELECT id FROM recipe WHERE dish_id=?", (r["id"],))}
+            for rid, e in con.execute("SELECT recipe_id, equipment FROM recipe_equipment JOIN recipe ON recipe.id=recipe_id WHERE dish_id=?", (r["id"],)):
+                eq.setdefault(rid, []).append(e)
             out.append(Dish(r["id"], r["name"], r["category"], r["scope"], r["region"], split(r["aliases"]), ings, core,
                             methods, r["main_method"], r["minutes_median"], r["servings_median"], r["difficulty"], tags,
                             dict(n) if n else None, split(r["seed_ingredients"]),
                             {i for i in split(r["seed_ingredients"]) if self.lx.parent.get(i) in SAUCE_PARENTS},
                             con.execute("SELECT count(*) FROM recipe WHERE dish_id=?", (r["id"],)).fetchone()[0],
-                            {s["name"]: s["ratio"] or 0.0 for s in stats}))
+                            {s["name"]: s["ratio"] or 0.0 for s in stats},
+                            [sorted(v, key=analysis.EQUIPMENT.index) for v in eq.values()]))
         return out
 
     def _load_vectors(self) -> dict | None:
@@ -318,6 +326,15 @@ class Engine:
             return None if d.difficulty is None else d.difficulty == v
         if k == "dish":
             return d.id == v
+        if k in ("equip", "equip_only", "equip_not"):   # 廚具：沒有食譜的料理無法判斷
+            if not d.equip_sets:
+                return None
+            if k == "equip":   # 要用到（任一種）：至少三成食譜用到才算確定，只有少數食譜用到的算資料不足
+                share = max(d.equip_share(e) for e in ([v] if isinstance(v, str) else v))
+                return True if share >= config.INCLUDE_MIN_RATIO else None if share > 0 else False
+            if k == "equip_only":   # 只用這些廚具就做得出來：至少一份食譜需要的廚具都有
+                return any(analysis.can_make_with(es, set(v)) for es in d.equip_sets)
+            return any(v not in es for es in d.equip_sets)   # 不用某個廚具也有食譜做得出來
         return None
 
     # ---------- 主入口 ----------
@@ -384,7 +401,7 @@ class Engine:
                 total += 1.0 if self.check(d, c) is True else 0.0
         return total / len(cs)
 
-    DATA_KINDS = ("minutes", "servings", "kcal", "difficulty", "include")
+    DATA_KINDS = ("minutes", "servings", "kcal", "difficulty", "include", "equip", "equip_only", "equip_not")
 
     def _apply_hard(self, hard: list[nlqa.Cond]) -> np.ndarray:
         """時間、份數、熱量、難易度沒有資料的料理：先只留確定符合的；確定符合的太少，才把資料不足的也算進來。"""
@@ -443,7 +460,9 @@ class Engine:
 
     # ---------- 冰箱食材 ----------
     def fridge(self, have_text: str | list[str], use_pantry: bool = True, max_missing: int = 2,
-               use_aromatics: bool = True) -> dict:
+               use_aromatics: bool = True, equipment: list[str] | None = None) -> dict:
+        """equipment：只留用這些廚具做得出來的料理（沒有食譜、無法判斷的保留並標 equip_unknown）。"""
+        eq_cond = nlqa.Cond("equip_only", list(equipment), True, "") if equipment else None
         words = have_text if isinstance(have_text, list) else [w for w in norm(have_text).replace(",", "、").split("、") if w]
         have, mapped, unknown = set(), [], []
         for w in words:
@@ -467,8 +486,12 @@ class Engine:
             got = [i for i in (d.seed or d.ingredients) if i in have and i not in config.PANTRY and i not in skip]
             if not got:
                 continue
+            eq_ok = self.check(d, eq_cond) if eq_cond else True
+            if eq_ok is False:
+                continue
             item = {"id": d.id, "name": d.name, "category": d.category, "have": got, "missing": missing,
-                    "extra": sorted((d.sauces - config.PANTRY) - have), "coverage": round(len(got) / len(core), 3)}
+                    "extra": sorted((d.sauces - config.PANTRY) - have), "coverage": round(len(got) / len(core), 3),
+                    "equip_unknown": eq_ok is None}
             if not missing:
                 ready.append(item)
             elif len(missing) <= max_missing and len(got) >= 1:

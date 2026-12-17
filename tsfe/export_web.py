@@ -15,8 +15,15 @@ import re
 
 import numpy as np
 
-from . import config, db, nutrition
+from . import analysis, config, db, nutrition
 from .search import Engine
+
+
+def equip_code(sets: list[list[str]]) -> list[str]:
+    """每份食譜用到的廚具，編成 analysis.EQUIPMENT 的位置字元（0–9、a…），讓 dishes.json 小一點。
+    例：[["平底鍋／炒鍋", "湯鍋"], ["電鍋"]] → ["01", "2"]。網站 docs/assets/app.js 的 T.load 解回名稱。"""
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    return ["".join(digits[analysis.EQUIPMENT.index(e)] for e in s) for s in sets]
 
 
 
@@ -133,16 +140,20 @@ def export() -> dict:
         for p in con.execute("SELECT dish_id, url FROM photo WHERE keep=1 AND url IS NOT NULL ORDER BY id"):
             first_photo.setdefault(p["dish_id"], p["url"])
         for r in con.execute("SELECT * FROM recipe ORDER BY dish_id, is_representative DESC, id"):
-            ings = [{"raw": x["raw"], "name": x["name"], "g": round(x["grams"]) if x["grams"] else None}
-                    for x in con.execute("SELECT raw, name, grams FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
+            # est：克數是估計的（單位通用值，或調味料「適量」的預設值），網站上標示「約」
+            ings = [{"raw": x["raw"], "name": x["name"], "g": round(x["grams"], 1 if x["grams"] < 10 else None) if x["grams"] else None,
+                     **({"est": 1} if x["grams"] and x["basis"] in ("default", "vague") else {})}
+                    for x in con.execute("SELECT raw, name, grams, basis FROM recipe_ingredient WHERE recipe_id=?", (r["id"],))]
             steps = [{"act": x["actions"], "items": x["items"], "heat": x["heat"], "tool": x["tool"], "min": x["minutes"]}
                      for x in con.execute("SELECT actions, items, heat, tool, minutes FROM recipe_step WHERE recipe_id=? ORDER BY no", (r["id"],))]
             methods = [x[0] for x in con.execute("SELECT method FROM recipe_method WHERE recipe_id=?", (r["id"],))]
+            equipment = [x[0] for x in con.execute("SELECT equipment FROM recipe_equipment WHERE recipe_id=?", (r["id"],))]
             n = con.execute("SELECT kcal, coverage FROM recipe_nutrition WHERE recipe_id=?", (r["id"],)).fetchone()
             recipes.setdefault(r["dish_id"], []).append({
                 "source": r["source"], "url": r["url"], "title": r["title"], "author": r["author"], "servings": r["servings"],
                 "minutes": r["minutes"], "estimated": bool(r["minutes_estimated"]), "rep": bool(r["is_representative"]),
                 "fetched": (r["fetched_at"] or "")[:10], "ingredients": ings, "steps": steps, "methods": methods,
+                "equipment": sorted(equipment, key=analysis.EQUIPMENT.index),
                 "kcal": n["kcal"] if n else None, "coverage": n["coverage"] if n else None,
                 "servings_est": None if r["servings"] else nutrition.estimate_servings([(x["name"], x["g"]) for x in ings])})
 
@@ -158,6 +169,7 @@ def export() -> dict:
         "aliases": d.aliases, "ingredients": d.ingredients, "core": sorted(d.core), "ratio": {i: round(x, 2) for i, x in d.ratio.items() if i not in d.core}, "fridge_core": sorted(d.fridge_core), "sauces": sorted(d.sauces - config.PANTRY), "methods": d.methods,
         "main_method": d.main_method, "minutes": d.minutes, "servings": d.servings, "difficulty": d.difficulty,
         "tags": d.tags, "nutrition": d.nutrition, "photo": first_photo.get(d.id) or (wiki.get(d.id) or {}).get("url"), "n_recipes": len(recipes.get(d.id, [])),
+        "equip": equip_code(d.equip_sets),
     } for d in e.dishes]
     lx = e.lx
     dish_by_id = {d.id: d for d in e.dishes}
@@ -320,6 +332,7 @@ def export() -> dict:
     from .lexicon import PLACES
     meta = {"places": PLACES, "pantry": sorted(config.PANTRY), "textures": config.TEXTURES, "flavors": config.FLAVORS, "aromas": config.AROMAS,
             "intensity": config.INTENSITY, "methods": config.METHODS, "difficulty": config.DIFFICULTY,
+            "equipment": analysis.EQUIPMENT, "equip_substitute": {k: sorted(v) for k, v in analysis.EQUIP_SUBSTITUTE.items()},
             "weights": config.WEIGHTS, "from_db": has_recipes, "photos": n_photos, "photos_dropped": n_dropped, "photos_nonfood": n_nonfood, "photos_mislabel": n_mislabel,
             "dishes_with_recipes": sum(1 for v in recipes.values() if v), "recipes": sum(len(v) for v in recipes.values()),
             "dishes_with_nutrition": sum(1 for d in dishes if d["nutrition"]),

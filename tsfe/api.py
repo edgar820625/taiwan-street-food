@@ -53,8 +53,10 @@ async def visual(image: UploadFile = File(...), scope: str = Form("台灣小吃"
 
 
 @app.get("/api/fridge")
-def fridge(have: str, pantry: bool = True):
-    return engine(config.DEFAULT_MODEL).fridge(have, use_pantry=pantry)
+def fridge(have: str, pantry: bool = True, equipment: str = ""):
+    """equipment：以「、」分隔的廚具，只留用這些廚具做得出來的料理（例：電鍋、平底鍋／炒鍋）。"""
+    eq = [e for e in equipment.split("、") if e] or None
+    return engine(config.DEFAULT_MODEL).fridge(have, use_pantry=pantry, equipment=eq)
 
 
 @app.get("/api/dish/{dish_id}")

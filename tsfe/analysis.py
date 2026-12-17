@@ -100,6 +100,46 @@ def main_method(methods: list[str]) -> str | None:
     return next((m for m in order if m in methods), None)
 
 
+# ---------------- 廚具 ----------------
+# 規則改寫自 mark82123/tw_street_food_re 的 food/preprocess.py（derive_equipment）：
+# 先看標題與步驟有沒有明講，沒講的再由做法推（煎炒炸 → 平底鍋／炒鍋；滷、煮湯、汆燙 → 湯鍋；蒸 → 蒸籠／蒸鍋；烤 → 烤箱）。
+# 推出來的是「至少需要」的廚具，步驟寫得很簡略的食譜可能漏掉。網站 docs/assets/app.js 的 EQUIP_WORDS 對應這裡的名稱。
+EQUIPMENT = ["平底鍋／炒鍋", "湯鍋", "電鍋", "蒸籠／蒸鍋", "烤箱", "氣炸鍋", "微波爐", "果汁機／調理機", "壓力鍋",
+             "攪拌機／打蛋器", "專用機器／模具"]
+EQUIP_PAT = [
+    ("電鍋", r"電鍋|電子鍋|外鍋"), ("烤箱", r"烤箱|上火|下火|上下火|預熱\s*\d+\s*度"), ("氣炸鍋", r"氣炸"), ("微波爐", r"微波"),
+    ("果汁機／調理機", r"果汁機|調理機|料理機|食物處理機|攪拌棒|均質機"), ("壓力鍋", r"壓力鍋|快鍋|萬用鍋"),
+    ("蒸籠／蒸鍋", r"蒸籠|蒸鍋|蒸爐|水波爐|蒸架"), ("平底鍋／炒鍋", r"平底鍋|炒鍋|不沾鍋|鍋鏟|鐵鍋"),
+    ("湯鍋", r"湯鍋|燉鍋|鑄鐵鍋|砂鍋|深鍋"), ("攪拌機／打蛋器", r"攪拌機|打蛋器|麵包機"),
+    ("專用機器／模具", r"鬆餅機|雞蛋糕[機模]|章魚燒[烤機]|車輪餅[機模]|製麵機|刨冰機|烤盤機"),
+]
+_PAN = r"煎|炒|油炸|酥炸|炸至|炸到|下鍋炸|炸熟|回炸|油溫|熱鍋|起油鍋|爆香"
+_POT = r"煮滾|煮熟|水煮|煮至|煮到|煮開|煮軟|熬|滷|燉|汆燙|川燙|燙熟|滾水|水滾|煮\s*\d+\s*分"
+_STOVE = r"滾水|水滾|汆燙|川燙|燙熟|煮滾|煮開"
+# 「我只有這些廚具」時可以互相代替的：電鍋可以蒸、壓力鍋可以煮湯
+EQUIP_SUBSTITUTE = {"蒸籠／蒸鍋": {"電鍋"}, "湯鍋": {"壓力鍋"}}
+
+
+def equipment_of(title: str, steps: list[str], methods: list[str] | None = None) -> list[str]:
+    text = norm((title or "") + " " + " ".join(steps))
+    methods = methods if methods is not None else methods_of(steps)
+    eq = {name for name, pat in EQUIP_PAT if re.search(pat, text)}
+    if re.search(_PAN, text.replace("氣炸", "")):
+        eq.add("平底鍋／炒鍋")
+    if not eq & {"壓力鍋", "湯鍋"} and re.search(_STOVE if "電鍋" in eq else _POT, text):
+        eq.add("湯鍋")
+    if "蒸" in text.replace("蒸發", "") and not eq & {"電鍋", "蒸籠／蒸鍋"}:
+        eq.add("蒸籠／蒸鍋")
+    if "烤" in methods and not eq & {"烤箱", "氣炸鍋"}:
+        eq.add("烤箱")
+    return [e for e in EQUIPMENT if e in eq]
+
+
+def can_make_with(needed: set[str] | list[str], owned: set[str]) -> bool:
+    """食譜需要的廚具都在 owned 裡（可用 EQUIP_SUBSTITUTE 代替）。"""
+    return all(e in owned or (EQUIP_SUBSTITUTE.get(e, set()) & owned) for e in needed)
+
+
 def parse_iso_duration(s: str) -> float | None:
     m = re.fullmatch(r"P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?", (s or "").strip())
     if not m or not any(m.groups()):
