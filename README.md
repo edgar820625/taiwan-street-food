@@ -148,6 +148,11 @@ score = w_t·s_text + w_i·s_image + w_g·s_ingredient − w_c·penalty
 
 照片查詢（留一法，1,352 張照片當查詢，不含分類層）：Chinese-CLIP Top-1 0.321、Top-5 0.592、MRR 0.443、nDCG@10 0.476；OpenAI CLIP ViT-B/32 為 0.211、0.405、0.312、0.367。外觀相似清單加上食材與分類後（Chinese-CLIP），同分類比例 0.434 → 0.544，主要食材相近度 0.218 → 0.304。各類型的細項與解讀見下方〈常見問題〉第 8 題。
 
+**以圖找圖評估**（`tsfe/imgeval.py`，`python -m tsfe image-eval`，完整結果在 `data/eval/image_retrieval.md`）：依料理切成 dev／test 各半，權重只用 dev 挑、數字只報 test。
+- 照片 → 照片（找同一道料理的其他照片）：MAP 從 ViT-B/32 的 0.105 提高到 Chinese-CLIP 的 0.170（兩邊都有的 2,904 張照片）；再加上分類層機率排序可到 0.406（全部照片，原始相似度 0.163）。
+- 照片 → 料理：六個通道重新融合（全域縮放、min-max、z-score）都沒有明顯勝過網站目前的「分類層＋料理描述」（MRR 0.542），RRF 較差（0.497）。消融中影響最大的是料理描述（拿掉後 MRR −0.039）。
+- 文字＋照片混合搜尋：照片比重 0.2～0.9 的結果幾乎一樣，維持 0.5。
+
 ### 5. Nutrition and Calorie Estimation（營養與熱量估算）
 
 **資料來源**（`tsfe/nutri_fetch.py`）

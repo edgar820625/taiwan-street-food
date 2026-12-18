@@ -379,3 +379,11 @@ def test_tfda_automap_prefers_raw_rice_and_white_sugar():
     assert _best_tfda(names, idx)[0] == "A0500201"              # 煮熟的白飯加分，不再搶走生米
     assert _best_tfda(["白飯", "白米飯"], idx)[0] == "A0550601"   # 白飯本身就是熟的
     assert _best_tfda(PREFER["糖"], idx, with_score=True)[0] == "N0100101"
+
+
+def test_imgeval_ranks_ties():
+    """同分取平均名次：整類同分的通道不能全部算成第 1 名。"""
+    import numpy as np
+    from tsfe.imgeval import ranks
+    Z = np.array([[1.0, 1.0, 1.0, 0.0], [0.5, 2.0, 1.0, 0.0]])
+    assert ranks(Z, np.array([0, 2])).tolist() == [2.0, 2.0]

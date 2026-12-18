@@ -1,5 +1,6 @@
 # 核心（規則式檢索、管線、測試）
 numpy>=1.26
+scipy   # 以圖找圖評估的 RRF 名次（tsfe/imgeval.py）
 requests>=2.31
 pillow>=10.0
 pytest>=8.0

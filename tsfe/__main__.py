@@ -38,6 +38,8 @@ def main(argv=None):
     e.add_argument("--models", default="jina,clip")
     sub.add_parser("export-web")
     sub.add_parser("clip-compare", help="比較不同大小的 OpenAI CLIP 的照片辨識（結果寫到 data/eval/clip_models.md）")
+    ie = sub.add_parser("image-eval", help="以圖找圖評估：照片檢索、通道消融、融合方式、混合搜尋 alpha（data/eval/image_retrieval.md）")
+    ie.add_argument("--old-ref", help="從這個 git 版本取舊模型的照片向量當對照")
     sub.add_parser("nutrition-download")
     sub.add_parser("nutrition-automap")
     sub.add_parser("report")
@@ -84,6 +86,9 @@ def main(argv=None):
     elif a.cmd == "clip-compare":
         from .clipcompare import run
         run()
+    elif a.cmd == "image-eval":
+        from .imgeval import run
+        run(a.old_ref)
     elif a.cmd == "nutrition-download":
         from .nutri_fetch import download
         print(download())
