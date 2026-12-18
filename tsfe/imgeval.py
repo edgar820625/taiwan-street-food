@@ -7,7 +7,7 @@
 
 查詢那張照片（和同一份的其他查詢照片）不會出現在資料庫、平均照片或分類層的訓練資料裡（5 份交叉驗證，同 photoclf.folds）。
 
-  python -m tsfe image-eval [--old-ref 1bbedb3]     # --old-ref：從這個 git 版本取 ViT-B/32 的向量當對照
+  python -m tsfe image-eval [--old-ref 80bb85c]     # --old-ref：從這個 git 版本（換模型前的 main）取 ViT-B/32 的向量當對照
 輸出 data/eval/image_retrieval.md、image_retrieval.json。
 """
 from __future__ import annotations
