@@ -19,10 +19,12 @@ DB_PATH = Path(os.environ.get("TSFE_DB", DATA / "tsfe.sqlite"))
 # ---------------- 模型 ----------------
 MODELS = {
     "jina": {"name": "jinaai/jina-clip-v2", "translate_query": False},
-    "clip": {"name": "openai/clip-vit-base-patch32", "translate_query": True},
+    "zhclip": {"name": "OFA-Sys/chinese-clip-vit-base-patch16", "translate_query": False},   # 網站用
+    "clip": {"name": "openai/clip-vit-base-patch32", "translate_query": True},               # 對照組（2026-12 以前網站用的）
 }
 DEFAULT_MODEL = "jina"
-BROWSER_MODEL = "clip"   # 網站在瀏覽器裡用 Xenova/clip-vit-base-patch32（與 openai/clip-vit-base-patch32 同權重）算照片向量
+BROWSER_MODEL = "zhclip"   # 網站在瀏覽器裡用同一組權重的 q8 照片模型（docs/models/，由 tools/export_chinese_clip.py 匯出）算照片向量
+BROWSER_MODEL_ID = "chinese-clip-vit-base-patch16"   # docs/models/ 下的資料夾名稱，要和 docs/assets/app.js 的 CLIP_ID 一致
 
 # ---------------- 爬蟲 ----------------
 CRAWL_DELAY_SEC = 2.0             # 每個網站兩次請求的最短間隔
@@ -53,15 +55,16 @@ VISUAL_SOFT, VISUAL_TAU, VISUAL_LAM, VISUAL_MU = 5, 60, 0.3, 0.08
 # 收縮程度與英文描述權重在匯出網站資料時用交叉驗證從下面的候選裡挑；confident_acc：機率多高才算「有把握」
 #（交叉驗證中機率超過門檻的照片，猜對比例至少這麼多）。
 PHOTO_CLF = {"folds": 5, "shrink_grid": [0.5, 0.6, 0.7, 0.8], "text_grid": [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8],
-             "confident_acc": 0.8, "prompt": "a photo of {en}."}
+             "confident_acc": 0.8, "prompt": "a photo of {en}.", "prompt_zh": "一張{name}的照片"}
 CANDIDATES = 100           # 進入重排序的候選數
 INCLUDE_MIN_RATIO = 0.3     # 食材要在至少三成食譜出現（或是主要食材、名稱有）才算「含有」；不到的只在結果太少時補在後面
 MINOR_INCLUDE_PENALTY = 0.5
 RELAX_BELOW = 3            # 硬條件過濾後少於這個數就放寬
 VISUAL_SAME_CATEGORY_CAP = 4
 VISUAL_EXCLUDE_MARGIN = 0.03   # 第 1 名比第 2 名高出這麼多才當成「就是這道」、不列進外觀相似（平均照片算法下，留一法猜對 84%）
-PHOTO_OUTLIER_SIM = 0.75       # 照片和同料理其他照片的相似度低於這個值……
-PHOTO_OUTLIER_MARGIN = 0.12    # ……而且比中位數低超過這麼多，就不放上網站（初始值）   # 第 1 名比第 2 名高出這麼多才排除自己
+# 下面兩個和 PHOTO_MISLABEL_GAP 是把 ViT-B/32 的門檻（0.75、0.12、0.08）換算成 Chinese-CLIP 的值，見 data/eval/chinese_clip_web.md
+PHOTO_OUTLIER_SIM = 0.77       # 照片和同料理其他照片的相似度低於這個值……
+PHOTO_OUTLIER_MARGIN = 0.16    # ……而且比中位數低超過這麼多，就不放上網站（初始值）   # 第 1 名比第 2 名高出這麼多才排除自己
 PHOTO_MAIN_TEXT_WEIGHT = 1.0      # 挑主圖：照片和「○○的特寫照片」文字的 CLIP 相似度權重
 PHOTO_MAIN_MULTI_PENALTY = 0.15
 PHOTO_MAIN_VARIANT_PENALTY = 0.4   # 變化版食譜（多了這道菜本來沒有的主食，如泡麵小籠包）的照片不當主圖   # 挑主圖：食譜標題列了好幾道菜（「滷蛋、鯖魚、時蔬便當」）的扣分
@@ -73,8 +76,13 @@ PHOTO_CONCEPTS = [
     ("a group of people", False), ("a portrait of a person", False), ("a building", False), ("a page of text", False),
     ("a drawing or an illustration", False), ("flowers or plants", False), ("a map", False), ("a logo", False),
 ]
+# 中文版（Chinese-CLIP 用），順序與是不是食物要和上面一致
+PHOTO_CONCEPTS_ZH = list(zip([
+    "一張食物的照片", "一道菜的特寫照片", "一碗麵或湯", "一盤街頭小吃", "一杯飲料", "一份甜點或點心", "料理用的生鮮食材",
+    "一張店家招牌的照片", "餐廳的店面", "街景", "一群人", "一個人的肖像", "一棟建築物", "一頁文字",
+    "一張圖畫或插畫", "花或植物", "一張地圖", "一個商標"], [f for _, f in PHOTO_CONCEPTS], strict=True))
 NONFOOD_PROB = 0.6
-PHOTO_MISLABEL_GAP = 0.08   # 照片和別道料理的平均照片比自己這道像這麼多、標題又提到別道菜，就當成放錯料理（tsfe/export_web.py）
+PHOTO_MISLABEL_GAP = 0.07   # 照片和別道料理的平均照片比自己這道像這麼多、標題又提到別道菜，就當成放錯料理（tsfe/export_web.py）
 PHOTO_TARGET = 4   # 照片少於這個數量的料理，到維基共享資源／Openverse 補自由授權照片（tsfe/wiki_images.py fetch_extra）
 
 # ---------------- 食材與營養（初始值）----------------

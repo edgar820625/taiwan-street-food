@@ -262,7 +262,8 @@ def run(models: list[str]) -> None:
     with db.session() as con:
         t_lines, t_sum = text_eval(con, models + ["rules"], qs)
         i_lines, i_sum = image_eval(con, models)
-        m_lines = method_compare(con, "clip") if "clip" in models else []
+        m = config.BROWSER_MODEL
+        m_lines = method_compare(con, m) if m in models else []
     from collections import Counter
     types = "、".join(f"{t} {n}" for t, n in Counter(x["type"] for x in qs).most_common())
     report = "\n".join([

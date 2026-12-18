@@ -6,7 +6,7 @@
 - recipes.json       每道料理的食譜摘要：來源、作者、連結、份數、時間、食材與克數、步驟的火候器具
                      （不轉載步驟全文，網站只連回原始食譜）
 - photos.json + photo_vecs.bin
-                     照片網址與 CLIP ViT-B/32 向量（int8），讓網站在瀏覽器裡做照片搜尋與外觀相似
+                     照片網址與 Chinese-CLIP ViT-B/16 向量（int8），讓網站在瀏覽器裡做照片搜尋與外觀相似
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ CLF_FILES = ("photo_clf.json", "photo_clf.bin", "dish_text_vecs.bin")
 
 
 def dish_text_matrix(emb, ids: dict, cls: list[str], dim: int):
-    """英文外觀描述的 CLIP 文字向量（data/embeddings/<model>/dish_en.npy），排成 cls 的順序；沒有就回傳 None。"""
+    """料理描述（Chinese-CLIP 用「一張○○的照片」）的 CLIP 文字向量（data/embeddings/<model>/dish_en.npy），排成 cls 的順序；沒有就回傳 None。"""
     f = emb / "dish_en.npy"
     dl = ids.get("dish_id", [])
     if not f.exists():
@@ -180,7 +180,7 @@ def export() -> dict:
     dump("ingredients.json", ingredients)
     dump("recipes.json", recipes)
 
-    # 照片向量（瀏覽器用的 CLIP ViT-B/32）
+    # 照片向量（瀏覽器用的 Chinese-CLIP ViT-B/16）
     # 同一道料理的照片先互相比對：跟其他照片都不像的（例如搜尋混進做法不同的食譜）不放上網站，
     # 剩下的依「最像這道菜」排序，第一張當主圖。
     n_photos = n_dropped = n_nonfood = n_mislabel = 0
@@ -303,7 +303,7 @@ def export() -> dict:
             p = meta_p.get(ids["photo_id"][r], {})
             d = ids["photo_dish"][r]
             items.append({"dish": d, "url": p.get("url"), "recipe": p.get("recipe_url") or free_by_url.get(p.get("url"), {}).get("page")})
-        dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": "Xenova/clip-vit-base-patch32", "items": items})
+        dump("photos.json", {"dim": int(vec.shape[1]), "scale": 127, "model": config.BROWSER_MODEL_ID, "items": items})
         dump("gallery.json", gallery)
         for x in dishes:   # 主圖改用「最像這道菜」的照片；照片全被排除的料理不顯示主圖
             if gallery.get(x["id"]):

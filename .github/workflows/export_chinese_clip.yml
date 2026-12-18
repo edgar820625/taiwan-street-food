@@ -1,0 +1,81 @@
+name: 匯出 Chinese-CLIP 瀏覽器模型
+
+# 把 Chinese-CLIP ViT-B/16 拆成照片／文字兩個 q8 ONNX，用網站照片驗證量化後的準確率，
+# 通過才把照片模型提交到 docs/models/（網站從自己的 GitHub Pages 下載）。
+# 文字模型先只留在這次執行的 Artifacts，等做「中文找照片」時再放進 repo，避免 repo 白白變大。
+on:
+  workflow_dispatch:
+  push:
+    branches: [chinese-clip-web]
+    paths: [tools/export_chinese_clip.py, tools/verify_chinese_clip.py, .github/workflows/export_chinese_clip.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf
+      PYTHONUNBUFFERED: "1"
+      DEST: docs/models/chinese-clip-vit-base-patch16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: 安裝套件（CPU 版 PyTorch）
+        run: |
+          pip install "torch>=2.2,<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt onnx onnxruntime
+      - name: 還原快取（路徑清單須與資料管線完全相同）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/images
+            data/nutrition/tfda.csv
+            data/nutrition/usda
+            .hf
+          key: pipeline-${{ github.run_id }}
+          restore-keys: pipeline-
+      - name: 還原向量快取（換算門檻用的 ViT-B/32 向量）
+        uses: actions/cache/restore@v4
+        with:
+          path: data/embeddings
+          key: emb-${{ github.run_id }}
+          restore-keys: emb-
+      - name: 匯出（兩種量化方式）
+        run: |
+          python tools/export_chinese_clip.py --out dist/per-tensor
+          python tools/export_chinese_clip.py --out dist/per-channel --per-channel
+      - name: 重建照片資料
+        run: |
+          for s in load_seed load_sources map_ingredients parse_recipes images wiki_photos_db normalize filter_images; do
+            python -m tsfe run $s
+          done
+      - name: 驗證
+        run: |
+          python tools/verify_chinese_clip.py dist/per-tensor dist/per-channel --best-file dist/best.txt
+          cat data/eval/chinese_clip_web.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chinese-clip-onnx
+          path: dist
+          retention-days: 30
+      - name: 提交照片模型
+        run: |
+          SRC="$(cat dist/best.txt)"
+          mkdir -p "$DEST/onnx"
+          cp "$SRC/config.json" "$SRC/preprocessor_config.json" "$DEST/"
+          cp "$SRC/onnx/vision_model_quantized.onnx" "$DEST/onnx/"
+          test "$(stat -c %s "$DEST/onnx/vision_model_quantized.onnx")" -lt 99000000
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -f "$DEST" data/eval/chinese_clip_web.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "加入 Chinese-CLIP 照片模型（q8，run ${{ github.run_number }}）"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"

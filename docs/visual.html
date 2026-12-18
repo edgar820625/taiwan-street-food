@@ -27,7 +27,7 @@
   <h2 class="h" id="out-h" style="border-top:1px solid var(--line);padding-top:16px;display:none">外觀相似的其他台灣料理</h2>
   <div class="grid3" id="out"></div>
 </main>
-<script src="assets/app.js?v=20261218a"></script>
+<script src="assets/app.js?v=20261218b"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -73,7 +73,8 @@
         console.warn(e);
         resetGuess();
         $('#note').innerHTML = e && e.code === 'model'
-          ? '<p class="notice warn">CLIP 模型下載失敗（可能是網路或瀏覽器擋住了 cdn.jsdelivr.net／huggingface.co），所以還沒辨識這張照片。請換個網路或瀏覽器再試一次。</p>'
+          ? '<p class="notice warn">CLIP 模型下載失敗（可能是網路或瀏覽器擋住了 cdn.jsdelivr.net），所以還沒辨識這張照片。請換個網路或瀏覽器再試一次。</p>'
+          : e && e.code === 'stale' ? '<p class="notice warn">網站剛更新過模型，請重新整理頁面再試一次。</p>'
           : '<p class="notice warn">照片分析失敗，請換一張照片再試。</p>';
       }
       return;
