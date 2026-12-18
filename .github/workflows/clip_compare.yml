@@ -60,6 +60,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
-          git add -f data/eval/clip_models.md
+          git add -f data/eval/clip_models.md data/eval/clip_models.json
           git commit -m "CLIP 模型比較（run ${{ github.run_number }}）" || exit 0
           git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"

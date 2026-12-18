@@ -81,19 +81,27 @@ def _encode(name: str, paths: list[str], text_sets: dict[str, list[str]], kind: 
     torch.set_num_threads(max(1, torch.get_num_threads()))
     model = Model.from_pretrained(name).eval()
     proc = Processor.from_pretrained(name)
-    out = []
-    t0 = time.time()
+    def text_feats(batch):
+        t = proc(text=batch, return_tensors="pt", padding=True, truncation=True)
+        if kind == "chinese":
+            # transformers 4.x 的 ChineseCLIPModel.get_text_features 用 pooler_output，但文字模型建立時沒有 pooler（是 None），
+            # 會出現「linear(): argument 'input' must be Tensor, not NoneType」。照 forward() 的做法取 [CLS] 再投影。
+            h = model.text_model(input_ids=t["input_ids"], attention_mask=t["attention_mask"],
+                                 token_type_ids=t.get("token_type_ids"))[0]
+            return model.text_projection(h[:, 0, :]).numpy()
+        return model.get_text_features(**t).numpy()
+
     with torch.no_grad():
+        # 先算文字向量：文字端有錯就馬上失敗，不用等照片全部編完
+        T = {key: np.vstack([text_feats(texts[i:i + 64]) for i in range(0, len(texts), 64)]) for key, texts in text_sets.items()}
+        out = []
+        t0 = time.time()
         for i in range(0, len(paths), 32):
             imgs = [Image.open(p).convert("RGB") for p in paths[i:i + 32]]
             out.append(model.get_image_features(**proc(images=imgs, return_tensors="pt")).numpy())
             if i % 640 == 0:
                 print(f"  {name}：{i + len(imgs)}/{len(paths)} 張（{time.time() - t0:.0f}s）", flush=True)
         sec = (time.time() - t0) / max(len(paths), 1)
-        T = {}
-        for key, texts in text_sets.items():
-            T[key] = np.vstack([model.get_text_features(**proc(text=texts[i:i + 64], return_tensors="pt", padding=True,
-                                                                 truncation=True)).numpy() for i in range(0, len(texts), 64)])
     l2 = lambda x: (x / np.clip(np.linalg.norm(x, axis=1, keepdims=True), 1e-9, None)).astype(np.float32)
     return l2(np.vstack(out)), {k: l2(v) for k, v in T.items()}, sec
 
@@ -130,16 +138,20 @@ def run(only: list[str] | None = None) -> str:
            "目前網站沒有文字模型；這張表看能不能直接在瀏覽器用中文找照片。"
            "OpenAI CLIP 的「英文描述」是先翻成英文再查的參考值（網站要另外載入翻譯模型才做得到）。", "",
            "| 模型 | 查詢文字 | MAP | 第 1 張是那道菜 | 前 5 張有那道菜 | 瀏覽器文字模型大小 |", "|---|---|---|---|---|---|"]
-    detail = []
+    # 每個模型的結果存在 clip_models.json：只跑部分模型時，其他模型沿用上次的結果
+    store_p = config.DATA / "eval" / "clip_models.json"
+    store = json.loads(store_p.read_text(encoding="utf-8")) if store_p.exists() else {}
     for key, label, name, repo, kind in MODELS:
         if only and key not in only:
             continue
         print("模型：", name, flush=True)
+        res = {"row": "", "t2p": [], "detail": []}
+        store[key] = res
         try:
             P, TT, sec = _encode(name, paths, {"en": text_en, "zh": text_zh}, kind)
         except Exception as ex:
             print("失敗：", name, ex)
-            lines.append(f"| {label} | 失敗：{str(ex)[:200]} |")
+            res["row"] = f"| {label} | 失敗：{str(ex)[:200]} |"
             continue
         T = TT["zh"] if kind == "chinese" else TT["en"]
         tsize = _browser_size(repo, "text")
@@ -147,7 +159,7 @@ def run(only: list[str] | None = None) -> str:
             if kind == "chinese" and tk == "en":
                 continue
             r = _text_to_photo(P, TT[tk], y, snack_cls)
-            t2p.append(f"| {label} | {tlabel} | {r['MAP']:.3f} | {r['Hit@1']:.3f} | {r['Hit@5']:.3f} | {tsize} |")
+            res["t2p"].append(f"| {label} | {tlabel} | {r['MAP']:.3f} | {r['Hit@1']:.3f} | {r['Hit@5']:.3f} | {tsize} |")
         base = photoclf.baseline_cv(P, y, len(cls), query)
         cv = photoclf.cross_validate(P, y, len(cls), query, T)
         b = cv["best"]
@@ -157,12 +169,18 @@ def run(only: list[str] | None = None) -> str:
         zt1, zt5 = float(np.mean(rk == 0)), float(np.mean(rk < 5))
         br = [int((P[i] @ T.T > P[i] @ T[ci["D114"]]).sum()) + 1 for i in bawan] if "D114" in ci else []
         size = _browser_size(repo)
-        lines.append(f"| {label} | {base['Top-1']:.3f} | {base['Top-5']:.3f} | {b['stats']['Top-1']:.3f} | {b['stats']['Top-5']:.3f} | "
+        res["row"] = (f"| {label} | {base['Top-1']:.3f} | {base['Top-5']:.3f} | {b['stats']['Top-1']:.3f} | {b['stats']['Top-5']:.3f} | "
                      f"{b['stats']['MRR']:.3f} | {zt1:.3f} | {zt5:.3f} | {int(np.median(br)) if br else '–'} | {sec:.3f} | {size} |")
-        detail += ["", f"### {label}（{name}）", "", f"選用：收縮 {b['shrink']}、英文描述權重 {b['text_w']}；"
+        res["detail"] = ["", f"### {label}（{name}）", "", f"選用：收縮 {b['shrink']}、英文描述權重 {b['text_w']}；"
                    f"機率 ≥ {b['conf']} 時算有把握（{b['conf_share']:.1%} 的照片，其中猜對 {(b['conf_acc'] or 0):.1%}）。"
                    f"肉圓／清蒸肉圓照片的肉圓描述名次：{br}", "", *photoclf.report_lines(cv, base)]
-        print(lines[-1], flush=True)
+        print(res["row"], flush=True)
+    store_p.parent.mkdir(parents=True, exist_ok=True)
+    store_p.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+    detail = []
+    for key, *_ in MODELS:
+        if key in store:
+            lines.append(store[key]["row"]); t2p += store[key]["t2p"]; detail += store[key]["detail"]
     report = "\n".join(lines + t2p + detail) + "\n"
     out = config.DATA / "eval" / "clip_models.md"
     out.write_text(report, encoding="utf-8")
