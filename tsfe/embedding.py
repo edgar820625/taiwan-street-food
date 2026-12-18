@@ -1,4 +1,4 @@
-"""CLIP 向量：jina-clip-v2（主模型，中文直接編碼）與 OpenAI CLIP（對照組，查詢先翻成英文）。
+"""CLIP 向量：jina-clip-v2（後端 API，中文直接編碼）、Chinese-CLIP（網站用，中文直接編碼）與 OpenAI CLIP（對照組，查詢先翻成英文）。
 
 輸出到 data/embeddings/<model>/：
 - recipe_text.npy  每份食譜一列：「料理名＋標題＋食材＋步驟摘要」的文字向量
@@ -46,6 +46,10 @@ class Encoder:
         self.torch = torch
         if key == "jina":
             self.model = AutoModel.from_pretrained(self.cfg["name"], trust_remote_code=True).to(self.device).eval()
+        elif key == "zhclip":
+            from transformers import ChineseCLIPModel, ChineseCLIPProcessor
+            self.model = ChineseCLIPModel.from_pretrained(self.cfg["name"]).to(self.device).eval()
+            self.proc = ChineseCLIPProcessor.from_pretrained(self.cfg["name"])
         else:
             from transformers import CLIPModel, CLIPProcessor
             self.model = CLIPModel.from_pretrained(self.cfg["name"]).to(self.device).eval()
@@ -73,7 +77,10 @@ class Encoder:
                     v = self.model.encode_text(chunk)
                 else:
                     t = self.proc(text=chunk, return_tensors="pt", padding=True, truncation=True).to(self.device)
-                    v = self.model.get_text_features(**t).cpu().numpy()
+                    if self.key == "zhclip":   # transformers 4.x 的 get_text_features 會因為沒有 pooler 而出錯，照 forward() 取 [CLS] 再投影
+                        v = self.model.text_projection(self.model.text_model(**t)[0][:, 0, :]).cpu().numpy()
+                    else:
+                        v = self.model.get_text_features(**t).cpu().numpy()
                 out.append(np.asarray(v, dtype=np.float32))
         return self._l2(np.vstack(out)) if out else np.zeros((0, 1), np.float32)
 
@@ -178,10 +185,14 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
         for n, v in zip(need_n, enc.text([f"{n}的特寫照片" for n in need_n])):
             prev_n[n] = v
     np.save(name_vec_file, np.stack([prev_n[n] for n in names]) if names else np.zeros((0, dim), np.float32))
-    # 英文外觀描述（data/seed/dish_en.csv，不經翻譯）：照片分類層的零樣本部分（tsfe/photoclf.py）
+    # 每道料理的描述：照片分類層的零樣本部分（tsfe/photoclf.py）。Chinese-CLIP 用「一張○○的照片」，
+    # 其他模型用英文外觀描述（data/seed/dish_en.csv，不經翻譯）。檔名沿用 dish_en
     en = load_dish_en()
     en_file, en_vec_file = out / "dish_en.json", out / "dish_en.npy"
-    texts = [config.PHOTO_CLF["prompt"].format(en=en[r["id"]]) if r["id"] in en else "" for r in dishes]
+    if key == "zhclip":
+        texts = [config.PHOTO_CLF["prompt_zh"].format(name=r["name"]) for r in dishes]
+    else:
+        texts = [config.PHOTO_CLF["prompt"].format(en=en[r["id"]]) if r["id"] in en else "" for r in dishes]
     prev_e: dict[str, np.ndarray] = {}
     if en_file.exists() and en_vec_file.exists():
         old_t, old_v = json.loads(en_file.read_text(encoding="utf-8")), np.load(en_vec_file)
@@ -194,9 +205,9 @@ def build(con: sqlite3.Connection, key: str = config.DEFAULT_MODEL) -> dict:
             prev_e[t] = v
     np.save(en_vec_file, np.stack([prev_e[t] if t else np.zeros(dim, np.float32) for t in texts]) if texts else np.zeros((0, dim), np.float32))
     en_file.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
-    # 「是不是食物」的對照文字（英文，不經翻譯），匯出網站時用來排除招牌、店面、街景這類照片
+    # 「是不是食物」的對照文字（Chinese-CLIP 用中文，其他用英文，不經翻譯），匯出網站時用來排除招牌、店面、街景這類照片
     concept_file = out / "concepts.json"
-    labels = [c for c, _ in config.PHOTO_CONCEPTS]
+    labels = [c for c, _ in (config.PHOTO_CONCEPTS_ZH if key == "zhclip" else config.PHOTO_CONCEPTS)]
     old = json.loads(concept_file.read_text(encoding="utf-8")) if concept_file.exists() else {}
     if old.get("labels") != labels or not (out / "concepts.npy").exists():
         enc = enc or Encoder(key)

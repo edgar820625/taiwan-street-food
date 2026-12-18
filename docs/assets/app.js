@@ -484,15 +484,15 @@
   };
 
   /* ---------------- 瀏覽器內 CLIP（照片搜尋、外觀相似） ----------------
-   * 管線跑完後 docs/data 會有 photo_vecs.bin（每張食譜照片的 CLIP ViT-B/32 向量，int8）。
+   * 管線跑完後 docs/data 會有 photo_vecs.bin（每張食譜照片的 Chinese-CLIP ViT-B/16 向量，int8）。
    * 使用者上傳照片時，用 transformers.js 在瀏覽器裡算同一個模型的向量，與所有照片比對。
    * 模型約 90 MB，只在第一次用照片時下載，之後瀏覽器會快取。 */
   let VIS = null, CLIP = null;
   T.hasPhotos = () => !!(DATA && DATA.meta.photos);
   T.loadVectors = async () => {
     if (VIS || !T.hasPhotos()) return VIS;
-    const [pj, pb, rj, rb] = await Promise.all([fetch('data/photos.json').then((r) => r.json()), fetch('data/photo_vecs.bin').then((r) => r.arrayBuffer()),
-      fetch('data/recipe_vecs.json').then((r) => r.json()), fetch('data/recipe_vecs.bin').then((r) => r.arrayBuffer())]);
+    const [pj, pb, rj, rb] = await Promise.all([fetch('data/photos.json', { cache: 'no-cache' }).then((r) => r.json()), fetch('data/photo_vecs.bin', { cache: 'no-cache' }).then((r) => r.arrayBuffer()),
+      fetch('data/recipe_vecs.json', { cache: 'no-cache' }).then((r) => r.json()), fetch('data/recipe_vecs.bin', { cache: 'no-cache' }).then((r) => r.arrayBuffer())]);
     VIS = { photos: pj, pv: new Int8Array(pb), recipes: rj, rv: new Int8Array(rb) };
     // 每道料理的「平均照片」：該料理所有照片向量相加後正規化（tsfe/imgscore.py 同樣的算法）
     const dim = pj.dim, mean = {};
@@ -505,9 +505,9 @@
     // 照片分類層（tsfe/photoclf.py）：LDA 權重＋英文外觀描述的文字向量；沒有就退回只看平均照片
     if (DATA.meta.visual.clf) {
       try {
-        const cj = await fetch('data/photo_clf.json').then((r) => r.json());
-        const cw = new Int8Array(await fetch('data/photo_clf.bin').then((r) => r.arrayBuffer()));
-        const tv = cj.text ? new Int8Array(await fetch('data/dish_text_vecs.bin').then((r) => r.arrayBuffer())) : null;
+        const cj = await fetch('data/photo_clf.json', { cache: 'no-cache' }).then((r) => r.json());
+        const cw = new Int8Array(await fetch('data/photo_clf.bin', { cache: 'no-cache' }).then((r) => r.arrayBuffer()));
+        const tv = cj.text ? new Int8Array(await fetch('data/dish_text_vecs.bin', { cache: 'no-cache' }).then((r) => r.arrayBuffer())) : null;
         if (cw.length === cj.dish.length * cj.dim && (!tv || tv.length === cw.length)) VIS.clf = { ...cj, W: cw, tv };
       } catch (e) { console.warn('照片分類層載入失敗，改用平均照片', e); }
     }
@@ -532,14 +532,16 @@
   };
   /* 模型檔第一次會從網路下載（約 90 MB），transformers.js 會存進瀏覽器快取（Cache Storage「transformers-cache」）；
    * 之後每次開頁面只是從快取讀出來再初始化，不會重新下載。
-   * 已經有快取時，頁面一打開就先在背景載入，上傳照片時就不用等。 */
-  const CLIP_ID = 'Xenova/clip-vit-base-patch32';
+   * 已經有快取時，頁面一打開就先在背景載入，上傳照片時就不用等。
+   * 模型放在網站自己的 models/ 資料夾（tools/export_chinese_clip.py 匯出）。照片向量和模型要是同一個：
+   * 換模型時改 CLIP_ID 並重跑資料管線；photos.json 的 model 不一樣時（瀏覽器快取到舊資料）會提示重新整理。 */
+  const CLIP_ID = 'chinese-clip-vit-base-patch16';
   let clipLoading = null;
   T.clipCached = async () => {
     try {
       if (!('caches' in window)) return false;
       const keys = await (await caches.open('transformers-cache')).keys();
-      return keys.some((r) => r.url.includes('clip-vit-base-patch32') && r.url.includes('vision_model'));
+      return keys.some((r) => r.url.includes('/models/' + CLIP_ID + '/') && r.url.includes('vision_model'));
     } catch (e) { return false; }
   };
   const loadClip = (onStatus = () => {}) => {
@@ -564,6 +566,12 @@
       };
       try {
         if (!tf) throw new Error('transformers.js 無法載入');
+        // 從網站自己的 models/ 下載。設成 remoteHost 而不是 localModelPath，transformers.js 才會存進瀏覽器快取
+        tf.env.allowLocalModels = false;
+        tf.env.remoteHost = new URL('.', location.href).href;
+        tf.env.remotePathTemplate = 'models/{model}/';
+        // 刪掉以前下載的 ViT-B/32（約 90 MB），不再佔使用者的空間
+        window.caches?.open('transformers-cache').then(async (c) => { for (const r of await c.keys()) if (r.url.includes('Xenova/clip-vit-base-patch32')) c.delete(r); }).catch(() => {});
         CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(CLIP_ID, { progress_callback }),
           model: await tf.CLIPVisionModelWithProjection.from_pretrained(CLIP_ID, { dtype: 'q8', progress_callback }) };
         return CLIP;
@@ -574,6 +582,8 @@
   // 已經下載過（瀏覽器有快取）才在背景預先載入；沒下載過就等使用者真的上傳照片，避免一進頁面就下載 90 MB
   T.preloadClip = async () => { if (!CLIP && !clipLoading && T.hasPhotos() && !T.api() && await T.clipCached()) loadClip().catch(() => {}); };
   T.embedImage = async (file, onStatus = () => {}) => {
+    const V = await T.loadVectors();
+    if (V && V.photos.model !== CLIP_ID) { const err = new Error('照片向量和模型版本不同'); err.code = 'stale'; throw err; }
     if (!CLIP) await loadClip(onStatus);
     onStatus('正在分析照片…');
     const url = URL.createObjectURL(file);
