@@ -111,7 +111,7 @@
   let DATA = null;
   T.load = async () => {
     if (DATA) return DATA;
-    const [dishes, ing, meta] = await Promise.all(['data/dishes.json', 'data/ingredients.json', 'data/meta.json'].map((u) => fetch(u).then((r) => r.json())));
+    const [dishes, ing, meta] = await Promise.all(['data/dishes.json', 'data/ingredients.json', 'data/meta.json'].map((u) => fetch(u, { cache: 'no-cache' }).then((r) => r.json())));
     const names = {};
     // 每份食譜的廚具：export_web.py 把名稱編成 meta.equipment 的位置字元（"01" → 平底鍋／炒鍋、湯鍋）
     const EQ = meta.equipment || [];
@@ -186,6 +186,10 @@
   };
   // 食譜需要的廚具都在 owned 裡（電鍋可以代替蒸籠、壓力鍋可以代替湯鍋；tsfe/analysis.py 的 can_make_with）
   T.canMakeWith = (needed, owned) => { const sub = DATA.meta.equip_substitute || {}; return needed.every((e) => owned.includes(e) || (sub[e] || []).some((x) => owned.includes(x))); };
+  // 廚具清單：資料檔（meta.json）還是舊版時，用這裡的名稱（和 tsfe/analysis.py 的 EQUIPMENT 相同）
+  T.equipmentList = () => (DATA && DATA.meta.equipment) || Object.keys(EQUIP_WORDS);
+  // 文字裡提到的廚具（「常備食材」欄誤填「電鍋」時用來提示）
+  T.equipmentIn = (text) => Object.entries(EQUIP_WORDS).filter(([, pat]) => new RegExp('^(?:' + pat + ')$').test(T.norm(text))).map(([eq]) => eq);
   T.equipShare = (d, e) => (d.equipSets && d.equipSets.length ? d.equipSets.filter((s) => s.includes(e)).length / d.equipSets.length : 0);
 
   const num = (s) => { if (/^\d+(\.\d+)?$/.test(s)) return +s; if (!s) return null; if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? CN[a] || 1 : 1) * 10 + (b ? CN[b] || 0 : 0); } return CN[s[0]] ?? null; };
