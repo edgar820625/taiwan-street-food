@@ -7,7 +7,7 @@ ingredient,source,ref,matched,how
 地瓜粉,tfda,B0420101,甘藷粉,auto
 薑,tfda,E1900101,嫩薑,auto
 蔥,tfda,E2300101,青蔥(有機),auto
-白米,tfda,A0550601,白飯,auto
+白米,tfda,A0500202,稉米(台南11號),auto
 糯米,tfda,A0500401,秈型糯米(台中糯70號),auto
 蒜頭,tfda,E2100101,大蒜,auto
 麵條,tfda,R2000901,拉麵,auto
@@ -40,7 +40,7 @@ ingredient,source,ref,matched,how
 番茄,tfda,E7400302,黑柿番茄,auto
 豆芽菜,tfda,E7700701,綠豆芽,auto
 九層塔,tfda,E2700101,九層塔,auto
-起司,tfda,L0500301,刨絲乾酪,auto
+起司,usda,170899,"cheese, cheddar, sharp, sliced",auto:cheese cheddar
 地瓜,tfda,B0400401,紅肉甘藷,auto
 麻油,tfda,P0900201,香油,auto
 麥芽糖,tfda,N0200101,麥芽糖,auto

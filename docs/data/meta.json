@@ -159,6 +159,27 @@
   "中等",
   "費工"
  ],
+ "equipment": [
+  "平底鍋／炒鍋",
+  "湯鍋",
+  "電鍋",
+  "蒸籠／蒸鍋",
+  "烤箱",
+  "氣炸鍋",
+  "微波爐",
+  "果汁機／調理機",
+  "壓力鍋",
+  "攪拌機／打蛋器",
+  "專用機器／模具"
+ ],
+ "equip_substitute": {
+  "蒸籠／蒸鍋": [
+   "電鍋"
+  ],
+  "湯鍋": [
+   "壓力鍋"
+  ]
+ },
  "weights": {
   "text": {
    "text": 0.6,
@@ -180,13 +201,13 @@
   }
  },
  "from_db": true,
- "photos": 2936,
+ "photos": 2947,
  "photos_dropped": 97,
  "photos_nonfood": 31,
  "photos_mislabel": 88,
  "dishes_with_recipes": 502,
- "recipes": 2622,
- "dishes_with_nutrition": 430,
+ "recipes": 2632,
+ "dishes_with_nutrition": 467,
  "dishes_with_photo": 534,
  "visual": {
   "cap": 4,
@@ -202,22 +223,22 @@
    "name": 0.0
   },
   "clf": {
-   "shrink": 0.6,
+   "shrink": 0.5,
    "text_w": 0.3,
-   "conf": 0.72,
-   "conf_share": 0.059,
-   "conf_acc": 0.801,
+   "conf": 0.79,
+   "conf_share": 0.054,
+   "conf_acc": 0.806,
    "cv": {
-    "Top-1": 0.296,
-    "Top-5": 0.548,
-    "MRR": 0.417
+    "Top-1": 0.292,
+    "Top-5": 0.547,
+    "MRR": 0.413
    },
    "cv_baseline": {
-    "Top-1": 0.222,
-    "Top-5": 0.447,
+    "Top-1": 0.221,
+    "Top-5": 0.448,
     "MRR": 0.332
    },
-   "n_queries": 2483,
+   "n_queries": 2494,
    "folds": 5,
    "has_text": true
   }
