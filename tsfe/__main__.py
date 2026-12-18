@@ -37,7 +37,8 @@ def main(argv=None):
     e = sub.add_parser("evaluate")
     e.add_argument("--models", default="jina,clip")
     sub.add_parser("export-web")
-    sub.add_parser("clip-compare", help="比較不同大小的 OpenAI CLIP 的照片辨識（結果寫到 data/eval/clip_models.md）")
+    cc = sub.add_parser("clip-compare", help="比較不同大小的 OpenAI CLIP 與 Chinese-CLIP 的照片辨識（結果寫到 data/eval/clip_models.md）")
+    cc.add_argument("--models", default="", help="只跑指定的模型代號，以逗號分隔（b32,b16,l14,zh-b16,zh-l14）")
     sub.add_parser("nutrition-download")
     sub.add_parser("nutrition-automap")
     sub.add_parser("report")
@@ -83,7 +84,7 @@ def main(argv=None):
         print(export())
     elif a.cmd == "clip-compare":
         from .clipcompare import run
-        run()
+        run([m.strip() for m in a.models.split(",") if m.strip()] or None)
     elif a.cmd == "nutrition-download":
         from .nutri_fetch import download
         print(download())
