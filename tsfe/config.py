@@ -73,6 +73,11 @@ PHOTO_CONCEPTS = [
     ("a group of people", False), ("a portrait of a person", False), ("a building", False), ("a page of text", False),
     ("a drawing or an illustration", False), ("flowers or plants", False), ("a map", False), ("a logo", False),
 ]
+# 中文版（Chinese-CLIP 用），順序與是不是食物要和上面一致
+PHOTO_CONCEPTS_ZH = list(zip([
+    "一張食物的照片", "一道菜的特寫照片", "一碗麵或湯", "一盤街頭小吃", "一杯飲料", "一份甜點或點心", "料理用的生鮮食材",
+    "一張店家招牌的照片", "餐廳的店面", "街景", "一群人", "一個人的肖像", "一棟建築物", "一頁文字",
+    "一張圖畫或插畫", "花或植物", "一張地圖", "一個商標"], [f for _, f in PHOTO_CONCEPTS], strict=True))
 NONFOOD_PROB = 0.6
 PHOTO_MISLABEL_GAP = 0.08   # 照片和別道料理的平均照片比自己這道像這麼多、標題又提到別道菜，就當成放錯料理（tsfe/export_web.py）
 PHOTO_TARGET = 4   # 照片少於這個數量的料理，到維基共享資源／Openverse 補自由授權照片（tsfe/wiki_images.py fetch_extra）
