@@ -22,7 +22,7 @@
 
 四個頁面：**搜尋**（一句話＋條件＋照片）、**料理頁**（照片、營養、食譜摘要、為什麼推薦、外觀相似）、**冰箱食材**、**外觀相似**（上傳照片）。詳細說明見下方〈系統實作〉第 6 部分。
 
-照片搜尋第一次使用時，會從 cdn.jsdelivr.net 和 huggingface.co 下載約 85 MB 的 CLIP 模型，之後存在瀏覽器快取，再開頁面只會從快取載入（幾秒鐘）；清除瀏覽器資料、使用無痕視窗或換瀏覽器時才需要重新下載。如果網路擋住這兩個網站，頁面會顯示下載失敗的說明。
+照片搜尋第一次使用時，會從 cdn.jsdelivr.net 下載 transformers.js，並從網站本身（`docs/models/`）下載約 85 MB 的 Chinese-CLIP 照片模型，之後存在瀏覽器快取，再開頁面只會從快取載入（幾秒鐘）；清除瀏覽器資料、使用無痕視窗或換瀏覽器時才需要重新下載。如果網路擋住 cdn.jsdelivr.net，頁面會顯示下載失敗的說明。
 
 ## 自動更新
 
@@ -82,14 +82,15 @@
 ### 3. CLIP-based Multimodal Representation（以 CLIP 建立多模態表示）
 
 **模型**（`tsfe/embedding.py`，步驟 `embedding.build`）
-- **CLIP ViT-B/32**（`openai/clip-vit-base-patch32`）：網站在瀏覽器裡用同一組權重（`Xenova/clip-vit-base-patch32`，8 位元量化，約 85 MB），所以網站上傳的照片和管線算好的向量在同一個空間。CLIP 只懂英文，中文文字先用 `Helsinki-NLP/opus-mt-zh-en` 翻譯。
+- **Chinese-CLIP ViT-B/16**（`OFA-Sys/chinese-clip-vit-base-patch16`）：網站用。瀏覽器用同一組權重的照片編碼器（`docs/models/`，8 位元量化，約 85 MB，由 `tools/export_chinese_clip.py` 匯出），所以網站上傳的照片和管線算好的向量在同一個空間。直接懂中文，不用翻譯。
+- **OpenAI CLIP ViT-B/32**（`openai/clip-vit-base-patch32`）：對照組（2026-12 以前網站用的）。只懂英文，中文文字先用 `Helsinki-NLP/opus-mt-zh-en` 翻譯。
 - **jina-clip-v2**（`jinaai/jina-clip-v2`）：多語言模型，中文直接編碼，給後端 API 用，每週日重算；在 CPU 上很慢，所以照片每道只編碼 1 張。
 
 **向量內容**（輸出到 `data/embeddings/<模型>/`，全部 L2 正規化，內積就是 cosine 相似度）
 - `recipe_text.npy`：每份食譜一個文字向量，內容是「料理名＋食譜標題＋食材＋步驟摘要」。
 - `photo.npy`：每張保留的照片一個圖片向量。
 - `dish_name.npy`：每道料理「○○的特寫照片」的文字向量，用來挑主圖。
-- `concepts.npy`：「a photo of food」「a photo of a shop sign」「a street scene」等 18 句對照文字的向量。照片和這些句子比較（softmax，溫度 100），「不是食物」各句的機率加總超過 0.6 的維基、Openverse 圖片就不放上網站，清單在 `docs/data/photo_nonfood.json`。
+- `concepts.npy`：「一張食物的照片」「一張店家招牌的照片」「街景」等 18 句對照文字的向量。照片和這些句子比較（softmax，溫度 100），「不是食物」各句的機率加總超過 0.6 的維基、Openverse 圖片就不放上網站，清單在 `docs/data/photo_nonfood.json`。
 - 增量計算：每份食譜依「網址＋內容雜湊」、每張照片依檔案路徑判斷是否已算過，每天只算新增或變動的部分，一次管線約 10 分鐘。
 
 **匯出給網站**（`tsfe/export_web.py`）：照片向量和食譜文字向量量化成 int8（乘 127 取整數），存成 `photo_vecs.bin`、`recipe_vecs.bin`（約 2,400 張照片 × 512 維，約 1.2 MB），網站載入後直接在記憶體裡比對。
@@ -125,9 +126,10 @@ score = w_t·s_text + w_i·s_image + w_g·s_ingredient − w_c·penalty
 
 **照片分類層**（`tsfe/photoclf.py`，網站的「外觀相似」頁用來猜「這張照片是哪道菜」）：在同一組 CLIP 向量上加兩件事。
 - **LDA 線性分類器**：每道料理一個平均向量，所有料理共用一個共變異數矩陣（往單位矩陣收縮）。等於先把碗盤、光線、背景這些所有料理都會變動的方向壓低，再比平均照片。每道料理只有 5～8 張照片，邏輯迴歸這類參數多的分類器學不起來（試過，沒有進步），LDA 只多估一個共用矩陣，比較穩。照片向量先減掉所有照片的平均再正規化。
-- **英文外觀描述**（`data/seed/dish_en.csv`）：每道料理一句英文描述（例如肉圓：「a large round translucent chewy starch dumpling with meat filling covered in sweet red sauce and cilantro」），和照片比 CLIP 相似度（零樣本）。CLIP 的文字端只懂英文，原本「○○的特寫照片」機器翻譯後常常不對。
-- 分數 = a × LDA 分數 + c × 100 × cos(照片, 英文描述)，softmax 後是每道料理的機率。收縮程度、英文描述權重在匯出網站資料時用 5 份交叉驗證挑（描述沒幫助時權重會是 0）；機率達門檻（交叉驗證中達門檻的照片至少八成猜對）才算「有把握」。
-- 5 份交叉驗證（網站上的 2,481 張台灣小吃照片當查詢）：原本的平均照片算法 Top-1 0.222、Top-5 0.448、MRR 0.333；只用 LDA Top-1 0.261、Top-5 0.512；LDA（收縮 0.6）＋英文描述（權重 0.3）Top-1 0.294、Top-5 0.551、MRR 0.417。各種組合見 `data/eval/report.md`。
+- **料理描述**：網站用的 Chinese-CLIP 直接用「一張○○的照片」和照片比相似度（零樣本）。OpenAI CLIP 對照組用英文外觀描述（`data/seed/dish_en.csv`），每道料理一句（例如肉圓：「a large round translucent chewy starch dumpling with meat filling covered in sweet red sauce and cilantro」），和照片比 CLIP 相似度（零樣本）。CLIP 的文字端只懂英文，原本「○○的特寫照片」機器翻譯後常常不對。
+- 分數 = a × LDA 分數 + c × 100 × cos(照片, 料理描述)，softmax 後是每道料理的機率。收縮程度、描述權重在匯出網站資料時用 5 份交叉驗證挑（描述沒幫助時權重會是 0）；機率達門檻（交叉驗證中達門檻的照片至少八成猜對）才算「有把握」。
+- 以前用 OpenAI ViT-B/32 時的 5 份交叉驗證（網站上的 2,481 張台灣小吃照片當查詢）：原本的平均照片算法 Top-1 0.222、Top-5 0.448、MRR 0.333；只用 LDA Top-1 0.261、Top-5 0.512；LDA（收縮 0.6）＋英文描述（權重 0.3）Top-1 0.294、Top-5 0.551、MRR 0.417。各種組合見 `data/eval/report.md`。
+- 換成 Chinese-CLIP ViT-B/16 後（2,494 張查詢照片）：Top-1 0.399、Top-5 0.692；查詢改用瀏覽器的 8 位元量化模型時是 0.385、0.674（`data/eval/chinese_clip_web.md`）。
 
 **外觀相似**：照片先算出每道料理的外觀分數，取前 5 名依分數加權（softmax，溫度 60；有照片分類層時改用分類層的機率），當成「這張照片大概是什麼」；每道候選再加上 0.3 × 和它們的主要食材相近度（Jaccard，食材先歸到上位食材）＋ 0.08 × 同分類，避免只因顏色、碗盤相近就排進來。第 1 名明顯高於第 2 名（差距 ≥ 0.05）時從清單排除它本身；同一分類最多列 4 道。離線評估（每道台灣小吃取一張照片當查詢）：同分類比例 31.7% → 37.3%，主要食材相近度 0.162 → 0.216，照片相似度幾乎不變（0.846 → 0.833）。
 
@@ -139,11 +141,12 @@ score = w_t·s_text + w_i·s_image + w_g·s_ingredient − w_c·penalty
 
 | 方法 | P@5 | R@10 | MRR | nDCG@10 |
 |---|---|---|---|---|
-| jina-clip-v2 | 0.567 | 0.631 | 0.873 | 0.668 |
-| CLIP（ViT-B/32） | 0.562 | 0.629 | 0.826 | 0.651 |
-| 規則式（網站，不用向量） | 0.629 | 0.677 | 0.897 | 0.723 |
+| jina-clip-v2 | 0.562 | 0.639 | 0.825 | 0.660 |
+| Chinese-CLIP（ViT-B/16） | 0.529 | 0.626 | 0.818 | 0.653 |
+| OpenAI CLIP（ViT-B/32） | 0.538 | 0.627 | 0.815 | 0.644 |
+| 規則式（網站，不用向量） | 0.624 | 0.685 | 0.936 | 0.734 |
 
-照片查詢（留一法，1,352 張照片當查詢，CLIP）：Top-1 0.210、Top-5 0.405、MRR 0.311、nDCG@10 0.367；外觀相似清單加上食材與分類後，同分類比例 0.361 → 0.454，主要食材相近度 0.194 → 0.264。各類型的細項與解讀見下方〈常見問題〉第 8 題。
+照片查詢（留一法，1,352 張照片當查詢，不含分類層）：Chinese-CLIP Top-1 0.321、Top-5 0.592、MRR 0.443、nDCG@10 0.476；OpenAI CLIP ViT-B/32 為 0.211、0.405、0.312、0.367。外觀相似清單加上食材與分類後（Chinese-CLIP），同分類比例 0.434 → 0.544，主要食材相近度 0.218 → 0.304。各類型的細項與解讀見下方〈常見問題〉第 8 題。
 
 ### 5. Nutrition and Calorie Estimation（營養與熱量估算）
 
@@ -178,9 +181,9 @@ score = w_t·s_text + w_i·s_image + w_g·s_ingredient − w_c·penalty
 
 ### 1. CLIP 如何將文字與圖片映射到共同的 embedding space？
 
-CLIP 有兩個編碼器：圖片編碼器（本專案用 ViT-B/32，把圖片切成 32×32 的小區塊交給 Transformer）和文字編碼器（Transformer）。兩者最後各接一層線性投影，輸出同樣是 512 維的向量。訓練時用大量網路上的「圖片＋說明文字」配對做對比學習：同一批資料裡，配對的圖文向量內積要高、不配對的要低（對稱的 cross-entropy，可學習的溫度參數）。訓練完，「一碗牛肉麵的照片」和「a bowl of beef noodle soup」就會落在相近的位置。
+CLIP 有兩個編碼器：圖片編碼器（本專案網站用 ViT-B/16，把圖片切成 16×16 的小區塊交給 Transformer）和文字編碼器（Transformer）。兩者最後各接一層線性投影，輸出同樣是 512 維的向量。訓練時用大量網路上的「圖片＋說明文字」配對做對比學習：同一批資料裡，配對的圖文向量內積要高、不配對的要低（對稱的 cross-entropy，可學習的溫度參數）。訓練完，「一碗牛肉麵的照片」和「a bowl of beef noodle soup」就會落在相近的位置。
 
-本專案的做法（`tsfe/embedding.py`）：每張照片、每份食譜文字（料理名＋標題＋食材＋步驟摘要）、每道料理的「○○的特寫照片」都編碼成 512 維向量，再做 L2 正規化，所以向量內積就等於 cosine 相似度。網站在瀏覽器裡用同一組權重（`Xenova/clip-vit-base-patch32`）計算使用者上傳的照片，所以能直接和管線預先算好的向量比較。
+本專案的做法（`tsfe/embedding.py`）：每張照片、每份食譜文字（料理名＋標題＋食材＋步驟摘要）、每道料理的「○○的特寫照片」都編碼成 512 維向量，再做 L2 正規化，所以向量內積就等於 cosine 相似度。網站在瀏覽器裡用同一組權重（Chinese-CLIP ViT-B/16）計算使用者上傳的照片，所以能直接和管線預先算好的向量比較。
 
 ### 2. 為什麼 CLIP 可以實現 Text-to-Image Retrieval？
 
