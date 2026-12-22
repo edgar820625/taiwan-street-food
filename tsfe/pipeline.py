@@ -243,6 +243,9 @@ def normalize(con, **_):
     lx = load()
     fixed = regrams = 0
     for r in con.execute("SELECT id, raw, name, qty, unit, grams, basis FROM recipe_ingredient").fetchall():
+        if is_section(r["raw"]):   # 區段標題的規則更新後，舊食譜裡被當成食材的標題一併拿掉
+            con.execute("DELETE FROM recipe_ingredient WHERE id=?", (r["id"],))
+            continue
         p = parse_line(r["raw"], lx)
         if (p.name, p.qty, p.unit, p.grams, p.basis) != (r["name"], r["qty"], r["unit"], r["grams"], r["basis"]):
             con.execute("UPDATE recipe_ingredient SET name=?, qty=?, unit=?, grams=?, basis=? WHERE id=?",

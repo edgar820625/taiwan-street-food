@@ -18,6 +18,8 @@ def write() -> dict:
     ing_all = q("SELECT count(*) FROM recipe_ingredient")
     ing_ok = q("SELECT count(*) FROM recipe_ingredient WHERE name IS NOT NULL")
     grams_ok = q("SELECT count(*) FROM recipe_ingredient WHERE grams IS NOT NULL")
+    # 沒寫用量的水、冰塊：熱量是 0，不需要克數，不列入換算的分母
+    no_need = q("SELECT count(*) FROM recipe_ingredient WHERE grams IS NULL AND name IN ('水', '冰')")
     unmapped = con.execute("SELECT raw, count(*) c FROM recipe_ingredient WHERE name IS NULL GROUP BY raw ORDER BY c DESC LIMIT 80").fetchall()
     photos = q("SELECT count(*) FROM photo")
     kept = q("SELECT count(*) FROM photo WHERE keep=1")
@@ -37,7 +39,7 @@ def write() -> dict:
         f"| 有食譜的料理 | {with_r} / {total}（{pct(with_r, total)}） |",
         f"| 食譜 | {recipes}（" + "、".join(f"{r['source']} {r['c']}" for r in by_src) + "） |",
         f"| 食材行對到標準名 | {ing_ok} / {ing_all}（{pct(ing_ok, ing_all)}） |",
-        f"| 食材行換算出克數 | {grams_ok} / {ing_all}（{pct(grams_ok, ing_all)}） |",
+        f"| 食材行換算出克數 | {grams_ok} / {ing_all - no_need}（{pct(grams_ok, ing_all - no_need)}；沒寫用量的水、冰塊 {no_need} 行不列入） |",
         f"| 製作時間用估計值 | {est} / {recipes} |",
         f"| 照片（保留／全部） | {kept} / {photos} |",
         f"| 營養對照表已填 | {mapped} / 321 種食材 |",

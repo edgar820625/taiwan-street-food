@@ -416,3 +416,18 @@ def test_discover_remembers_rejected(monkeypatch, tmp_path):
     d.discover(5)
     assert searched == ["丙丁粿"]                          # 沒通過的這段期間不再查，往後找
     assert d.recent_rejects(today + timedelta(days=d.RETRY_DAYS)) == set()   # 過了 RETRY_DAYS 會重試
+
+
+def test_grams_without_name_and_sections():
+    from tsfe.ingredients import parse_line, is_section
+    p = parse_line("某牌神秘醬 30g", lx)
+    assert p.name is None and p.grams == 30
+    p = parse_line("沸水1500 mL", lx)
+    assert p.grams == 1500 and p.basis == "volume"
+    assert parse_line("不知名粉（160g）x2", lx).grams == 160
+    assert parse_line("陳皮4克", lx).name == "陳皮"
+    assert parse_line("醬油 1 T", lx).unit == "大匙" and parse_line("鹽 1 t", lx).unit == "小匙"
+    for s in ["滷汁:", "麵糊材料：", "大腸燙煮：", "器具："]:
+        assert is_section(s)
+    for s in ["鹽：", "鹽：少許", "醬料：適量", "豬肉 300g"]:
+        assert not is_section(s)

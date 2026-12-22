@@ -154,7 +154,15 @@ def kind_of(name: str | None, lx: Lexicon | None = None) -> str:
 
 def to_grams(name: str | None, qty: float | None, unit: str | None, kind: str = "other", size: float = 1.0) -> tuple[float | None, str | None]:
     """回傳 (克數, 換算依據)。查表順序見 tsfe/portions.py 的說明。"""
-    if qty is None or name is None:
+    if qty is None:
+        return None, None
+    if name is None:
+        # 食材名稱對不到，但寫了重量或容量（「陳皮 4 克」「沸水 1500 mL」）：克數照寫的算，容量先用密度 1。
+        # 這些行算不出營養，但能讓總重量、份數估計更準；營養覆蓋率也會如實反映「有不認得的食材」。
+        if unit in WEIGHT_G:
+            return qty * WEIGHT_G[unit], "weight"
+        if unit in VOLUME_ML:
+            return qty * VOLUME_ML[unit], "volume"
         return None, None
     extra = portions.PIECE_EXTRA.get(name, {})
     dry = portions.DRY_FACTOR if kind in portions.DRY_KINDS else 1.0
@@ -217,9 +225,17 @@ def split_line(raw: str) -> list[str]:
 SECTION = re.compile(r"^[\W_]*(食材|材料|調味料|調味|醬汁|醬料|淋醬|沾醬|醃料|內餡|餡料|外皮|油皮|油酥|麵糊|粉漿|裝飾|配料|其他|A|B|C)[\W_]*$")
 
 
+# 冒號結尾、沒有數字的短行也是區段標題（「滷汁:」「麵糊材料：」「大腸燙煮：」「器具：」）。
+# 冒號前只有一個字（「鹽：」）時仍當成沒寫用量的食材。
+SECTION_COLON = re.compile(r"^[^\d０-９]{2,16}[:：]$")
+
+
 def is_section(raw: str) -> bool:
     """「調味料：」「『食材』」「▛食材▟」「油皮」這類區段標題，不是食材。"""
-    return bool(SECTION.match(norm(raw).rstrip(":：")))
+    t = norm(raw).strip()
+    if SECTION.match(t.rstrip(":：")):
+        return True
+    return bool(SECTION_COLON.match(t)) and not any(v in t for v in VAGUE)
 
 
 # 名稱清洗：對不到標準名時，去掉處理方式、修飾字、切法再試（「蒜頭切末」→ 蒜頭、「帶皮五花豬肉絲」→ 豬五花肉）
@@ -256,7 +272,7 @@ def _prepare(raw: str) -> str:
     # 「1T」是大匙、「1t」是小匙；其餘英文單位不分大小寫（「500 G」「100 CC」）
     text = re.sub(r"(?<=[\d/])T(?![a-zA-Z])", "大匙", text)
     text = re.sub(r"(?<=[\d/])t(?![a-zA-Z])", "小匙", text)
-    return re.sub(r"(?<=\d)[A-Z][A-Za-z.]*", lambda m: m.group().lower(), text)
+    return re.sub(r"(?<=\d)(\s*)([A-Za-z][A-Za-z.]*)", lambda m: m.group(1) + m.group(2).lower(), text)   # 「1500 mL」「500 G」也算
 
 
 def parse_line(raw: str, lx: Lexicon) -> ParsedIngredient:
@@ -291,10 +307,10 @@ def parse_line(raw: str, lx: Lexicon) -> ParsedIngredient:
         if LIQUID_END.search(name_part) and kind not in ("oil", "sauce", "water", "drink", "dairy", "sugar"):
             kind = "sauce"
         g, basis = to_grams(name, qty, unit, kind, size)
-        if paren_g and name and (basis != "weight"):
+        if paren_g and basis != "weight":   # 括號裡寫的重量，名稱對不到也照算
             g, basis = (paren_g * (qty or 1) if paren_each else paren_g), "weight"
         return ParsedIngredient(raw, name, qty, unit, g, optional, basis)
     name = canon_name(text.strip(" :：.、-"), lx)
-    if paren_g and name:
+    if paren_g:
         return ParsedIngredient(raw, name, None, None, paren_g, optional, "weight")
     return ParsedIngredient(raw, name, None, None, None, optional)
