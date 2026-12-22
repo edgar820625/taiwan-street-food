@@ -387,3 +387,32 @@ def test_imgeval_ranks_ties():
     from tsfe.imgeval import ranks
     Z = np.array([[1.0, 1.0, 1.0, 0.0], [0.5, 2.0, 1.0, 0.0]])
     assert ranks(Z, np.array([0, 2])).tolist() == [2.0, 2.0]
+
+
+def test_discover_remembers_rejected(monkeypatch, tmp_path):
+    from datetime import date, timedelta
+    from tsfe import discover as d
+    monkeypatch.setattr(d, "REJECTED", tmp_path / "discover_rejected.csv")
+    monkeypatch.setattr(d, "LOG", tmp_path / "discover_log.csv")
+    monkeypatch.setattr(d, "load_existing", lambda: ([], set()))
+    monkeypatch.setattr(d, "wiki_candidates", lambda s: {"甲乙糕": "c", "丙丁粿": "c", "戊己餅": "c"})
+    status = {"甲乙糕": 404, "丙丁粿": None, "戊己餅": 200}   # 丙丁粿：Cookpad 連不上，不算沒通過
+
+    class F:
+        last_status = None
+    monkeypatch.setattr(d, "Fetcher", F)
+
+    def links(f, src, q, limit):
+        f.last_status = status[q]
+        return []
+    searched = []
+    monkeypatch.setattr(d, "search_links", lambda f, src, q, limit: searched.append(q) or links(f, src, q, limit))
+    today = date.today()
+
+    res = d.discover(5)
+    assert [r["name"] for r in res["rejected"]] == ["甲乙糕", "戊己餅"]
+    assert d.write_rejects(res) == 2
+    searched.clear()
+    d.discover(5)
+    assert searched == ["丙丁粿"]                          # 沒通過的這段期間不再查，往後找
+    assert d.recent_rejects(today + timedelta(days=d.RETRY_DAYS)) == set()   # 過了 RETRY_DAYS 會重試

@@ -293,6 +293,7 @@ data/seed/ingredients.csv       321 種標準食材（上位食材、大類、�
 data/seed/ingredients_extra.csv 補充食材（水、食用油、蠔油、味醂…）
 data/seed/tags_manual.csv       人工確認過的口感／風味標籤
 data/seed/discover_log.csv      找新料理提議過的紀錄（避免重複提議）
+data/seed/discover_rejected.csv 找新料理檢查過但沒通過的候選（30 天內不再檢查）
 data/seed/photo_reject.csv      人工確認不是料理本身的圖片（不再採用）
 data/nutrition/mapping.csv      食材 ↔ TFDA 整合編號或 USDA fdc_id 對照表
 data/eval/                      評估查詢與結果報告
