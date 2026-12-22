@@ -66,6 +66,7 @@ class Fetcher:
         self.robots: dict[str, urllib.robotparser.RobotFileParser] = {}
         self.http = requests.Session()
         self.http.headers["User-Agent"] = config.USER_AGENT
+        self.last_status: int | None = None   # 上一次 get 的 HTTP 狀態（快取算 200；連線失敗、robots 擋掉是 None）
 
     def allowed(self, url: str) -> bool:
         host = urllib.parse.urlsplit(url)
@@ -84,7 +85,9 @@ class Fetcher:
         """fresh=True 時不用快取（每日更新時，搜尋結果頁要重抓才看得到新食譜）。"""
         key = hashlib.sha1(url.encode()).hexdigest()
         path = self.cache_dir / f"{key}.html"
+        self.last_status = None
         if path.exists() and not fresh:
+            self.last_status = 200
             return path.read_text(encoding="utf-8", errors="ignore")
         if not self.allowed(url):
             print(f"[robots] 跳過 {url}")
@@ -99,6 +102,7 @@ class Fetcher:
         except requests.RequestException as e:
             print(f"[error] {url}: {e}")
             return None
+        self.last_status = r.status_code
         if r.status_code != 200:
             print(f"[{r.status_code}] {url}")
             return None

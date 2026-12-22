@@ -10,6 +10,8 @@
    - 不能是食材、店家、地名或節慶
    - Cookpad 至少搜得到 3 份食譜，且至少 2 份的標題含有這個名稱（確認搜到的是這道菜）
    - 以前提議過的不再提議（data/seed/discover_log.csv，刪掉那列就會重新提議）
+   - 檢查過但沒通過的候選記在 data/seed/discover_rejected.csv，RETRY_DAYS 天內不再檢查，
+     這樣每次才會往後找新的候選，不會一直卡在同一批（Cookpad 連不上這類暫時失敗不記）
 3. 自動補欄位：
    - 主要食材：爬到的食譜裡，出現在一半以上食譜的食材（最多 5 種）
    - 分類：先看名稱字尾（湯、麵、飯、粿…），否則沿用食材最接近的既有料理
@@ -24,7 +26,7 @@ from __future__ import annotations
 import csv
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from . import config
 from .crawl import SOURCES, Fetcher, crawl_source, search_links
@@ -43,6 +45,8 @@ SUFFIX_CATEGORY = [("羹", "羹湯類"), ("湯", "羹湯類"), ("粥", "粥類")
                    ("飯", "飯類"), ("粽", "飯類"), ("粿", "粿類"), ("糕", "糕餅類"), ("酥", "糕餅類"), ("餅", "煎餅包類"),
                    ("包", "煎餅包類"), ("冰", "甜品冰品類"), ("茶", "飲品類"), ("汁", "飲品類"), ("鍋", "鍋物類"), ("爐", "鍋物類")]
 LOG = config.SEED_DIR / "discover_log.csv"
+REJECTED = config.SEED_DIR / "discover_rejected.csv"
+RETRY_DAYS = 30   # 沒通過的候選隔多久再檢查一次（Cookpad 之後可能有人上傳食譜）
 OUT_DIR = config.DATA / "discover"
 
 
@@ -165,6 +169,35 @@ def logged() -> set[str]:
         return {norm(r["name"]) for r in csv.DictReader(f)}
 
 
+def recent_rejects(today: date | None = None) -> set[str]:
+    """RETRY_DAYS 天內檢查過、沒通過的候選名稱。"""
+    if not REJECTED.exists():
+        return set()
+    cutoff = (today or date.today()) - timedelta(days=RETRY_DAYS)
+    with open(REJECTED, encoding="utf-8") as f:
+        return {norm(r["name"]) for r in csv.DictReader(f) if date.fromisoformat(r["date"]) > cutoff}
+
+
+def write_rejects(result: dict, today: date | None = None) -> int:
+    """把這次沒通過的候選寫進 discover_rejected.csv（每個名稱只留最新一筆）。回傳這次記下的數量。"""
+    new = result.get("rejected", [])
+    if not new:
+        return 0
+    rows: dict[str, dict] = {}
+    if REJECTED.exists():
+        with open(REJECTED, encoding="utf-8") as f:
+            rows = {r["name"]: r for r in csv.DictReader(f)}
+    d = (today or date.today()).isoformat()
+    for r in new:
+        rows.pop(r["name"], None)   # 重新檢查過的移到最後
+        rows[r["name"]] = {"date": d, "name": r["name"], "reason": r["reason"]}
+    with open(REJECTED, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["date", "name", "reason"])
+        w.writeheader()
+        w.writerows(rows.values())
+    return len(new)
+
+
 METHOD_CATEGORY = [("炸", "炸物類"), ("酥", "炸物類"), ("炒", "台菜熱炒類"), ("滷", "滷味小菜類"), ("烤", "滷味小菜類"), ("涼拌", "滷味小菜類")]
 
 
@@ -193,12 +226,18 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
     s.headers["User-Agent"] = config.USER_AGENT
     lx = load()
     rows, existing = load_existing()
-    done = logged()
+    done = logged() | recent_rejects()
     cands = wiki_candidates(s)
     print(f"維基候選 {len(cands)} 個")
     src = next(x for x in SOURCES if x.enabled)
     f = Fetcher()
-    proposals, checked = [], 0
+    proposals, rejected, checked = [], [], 0
+
+    def reject(name: str, reason: str):
+        # 搜尋頁回 200（搜到太少）或 404（Cookpad 搜不到時回 404）才算真的沒通過；
+        # 連線失敗、被擋、5xx 這類暫時問題不記，下次再試
+        if reason != "搜到的食譜數不足" or f.last_status in (200, 404):
+            rejected.append({"name": name, "reason": reason})
     for title, cat in cands.items():
         name = norm(to_tw(re.sub(r"\s*[（(].*?[)）]\s*", "", title).strip()))   # 轉正體並統一異體字（蝨→虱）
         n = norm(name)
@@ -210,9 +249,11 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
         checked += 1
         links = search_links(f, src, name, 6)
         if len(links) < 3:
+            reject(name, "搜到的食譜數不足")
             continue
         recs = crawl_source(f, src, name, [], 6)
         if sum(1 for r in recs if n in norm(to_tw(r.title))) < 2:   # 搜到的食譜標題要真的是這道菜
+            reject(name, "食譜標題對不上這道菜")
             continue
         cnt: dict[str, int] = {}
         for r in recs:
@@ -223,6 +264,7 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
         if len(core) < 2:   # 像椪糖這種主角就是糖的料理，常備調料也要列進主要食材
             core += [k for k in ranked if k in config.PANTRY and k != "水"][: 2 - len(core)]
         if not core:
+            reject(name, "找不到主要食材")
             continue
         det = wiki_details(s, title)
         region = next((r for r in REGIONS if r in norm(det.get("extract", ""))), "全台")
@@ -237,7 +279,8 @@ def discover(max_new: int = 5, max_check: int = 60) -> dict:
                           "source_category": cat, "recipes": len(links), "sample": [r.url for r in recs[:3]]})
         existing.add(n)
         print("提議：", name, category, core)
-    return {"candidates": len(cands), "checked": checked, "proposals": proposals}
+    print(f"檢查 {checked} 個，提議 {len(proposals)} 道，沒通過 {len(rejected)} 個")
+    return {"candidates": len(cands), "checked": checked, "proposals": proposals, "rejected": rejected}
 
 
 def write_proposal(result: dict) -> int:
