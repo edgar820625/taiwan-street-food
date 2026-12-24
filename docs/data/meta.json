@@ -201,12 +201,12 @@
   }
  },
  "from_db": true,
- "photos": 3810,
+ "photos": 3815,
  "photos_dropped": 73,
  "photos_nonfood": 33,
  "photos_mislabel": 102,
  "dishes_with_recipes": 639,
- "recipes": 3392,
+ "recipes": 3396,
  "dishes_with_nutrition": 601,
  "dishes_with_photo": 674,
  "visual": {
@@ -223,22 +223,22 @@
    "name": 0.0
   },
   "clf": {
-   "shrink": 0.7,
+   "shrink": 0.8,
    "text_w": 0.5,
-   "conf": 0.64,
-   "conf_share": 0.143,
-   "conf_acc": 0.803,
+   "conf": 0.68,
+   "conf_share": 0.159,
+   "conf_acc": 0.8,
    "cv": {
     "Top-1": 0.388,
-    "Top-5": 0.682,
+    "Top-5": 0.68,
     "MRR": 0.521
    },
    "cv_baseline": {
-    "Top-1": 0.318,
+    "Top-1": 0.317,
     "Top-5": 0.596,
     "MRR": 0.448
    },
-   "n_queries": 3239,
+   "n_queries": 3244,
    "folds": 5,
    "has_text": true
   }
