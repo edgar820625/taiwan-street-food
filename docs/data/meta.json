@@ -201,12 +201,12 @@
   }
  },
  "from_db": true,
- "photos": 3824,
+ "photos": 3825,
  "photos_dropped": 73,
  "photos_nonfood": 33,
  "photos_mislabel": 102,
  "dishes_with_recipes": 639,
- "recipes": 3404,
+ "recipes": 3405,
  "dishes_with_nutrition": 601,
  "dishes_with_photo": 674,
  "visual": {
@@ -234,9 +234,9 @@
     "MRR": 0.522
    },
    "cv_baseline": {
-    "Top-1": 0.322,
+    "Top-1": 0.323,
     "Top-5": 0.599,
-    "MRR": 0.451
+    "MRR": 0.452
    },
    "n_queries": 3253,
    "folds": 5,
