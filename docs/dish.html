@@ -7,12 +7,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tsfe_theme')==='g'?'g':'b'}catch(e){document.documentElement.dataset.theme='b'}</script>
-<link rel="stylesheet" href="assets/style.css?v=20261229a">
+<link rel="stylesheet" href="assets/style.css?v=20261229b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='4' width='14' height='22' rx='7' fill='%23FFC94A'/%3E%3C/svg%3E">
 </head>
 <body>
 <main class="wrap" id="main" style="display:flex;flex-direction:column;gap:32px"><p class="empty">載入中…</p></main>
 <script src="assets/app.js?v=20261229b"></script>
+<script src="assets/config.js"></script>
+<script src="assets/nearby.js?v=20261229a"></script>
 <script>
 (async function () {
   const T = TSF, $ = T.$, esc = T.esc;
@@ -95,7 +97,7 @@
         <p class="muted" id="photo-cap" style="font-size:12px;margin:0;min-height:18px">${capOf(gallery[0])}</p>
         ${gallery.length > 1 ? `<div class="k" style="margin-top:4px">其他食譜的成品照片（${gallery.length - 1} 張，點一下放大）</div>
         <div class="thumbs" id="thumbs">${gallery.map((g, k) => `<button type="button" class="thumb${k === 0 ? ' on' : ''}" data-k="${k}" title="${esc([g.title, g.author].filter(Boolean).join(' · '))}" aria-label="看第 ${k + 1} 張照片">${T.ph(k, '', '', g.url)}</button>`).join('')}</div>` : ''}</div>
-      <div style="display:flex;flex-direction:column;gap:18px">
+      <div style="display:flex;flex-direction:column;gap:18px;align-self:stretch">
         <span class="k pink">${esc(d.category)} · ${esc(d.region)} · ${esc(d.scope)}</span>
         <h1 class="glow" style="font-size:64px;font-weight:900;margin:0;line-height:1.05">${esc(d.name)}</h1>
         ${d.aliases.length ? `<span class="muted">別名：${esc(d.aliases.join('、'))}</span>` : ''}
@@ -109,6 +111,7 @@
             <span class="muted" style="font-size:12px">（查不到資料的食材不計，偏低估計）</span></p>` : ''}
           <p class="muted" style="font-size:13px;margin:16px 0 0">依 TFDA 食品營養成分資料庫計算，查不到的食材改用 USDA FoodData Central；可信度依已對應食材佔總重的比例判定。${nut ? `採用 ${nut.n_recipes} 份食譜的中位數。` : '需先執行資料管線。'}</p>
         </section>
+        ${T.nearbyHTML(d)}
       </div></div>
     <section aria-label="食譜"><div class="k" style="margin-bottom:10px">食譜</div>${recipeHTML}</section>
     ${whyHTML}
@@ -154,6 +157,7 @@
     $('#rtabs').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) show(+b.dataset.i); });
     show(0);
   }
+  T.nearbyInit(d);
   const th = document.getElementById('thumbs');
   if (th) th.addEventListener('click', (e) => {
     const b = e.target.closest('.thumb'); if (!b) return;
