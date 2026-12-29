@@ -431,7 +431,9 @@
       });
       soft.forEach((c) => { const r = T.check(d, c); if (r === false) warn.push('不符合軟條件：' + c.text); else if (r == null && ['servings', 'minutes', 'kcal'].includes(c.kind)) warn.push(c.text + '：資料不足，無法確認'); });
       if (!hits[i].length && sText[i] > 0.6) why.push('文字描述相符');
-      if (sImg[i] > 0.6) why.push('外觀與你的照片相似');
+      const im = imgScores && imgScores[i];
+      if (im && im.prob >= 0.1) why.push(`照片可能是這道料理（可能性 ${Math.round(im.prob * 100)}%）`);
+      else if (im && (im.vis ?? sImg[i]) > 0.8) why.push('外觀與你的照片相似');
       return { ...d, score: +score[i].toFixed(4), parts: { text: sText[i], image: sImg[i], ingredient: sIng[i], penalty: pen[i] }, why, warn, match: imgScores ? imgScores[i].photo : null };
     });
     let answer = '找不到符合條件的料理，試著減少條件或換個說法。';
@@ -619,6 +621,22 @@
       const m = V.mean[d.id]; if (!m) return { s: 0, photo: null };
       let c = 0; for (let k = 0; k < dim; k++) c += vec[k] * m[k];
       return { s: (w.mean || 0) * c + (w.max || 0) * (pp[d.id]?.s ?? 0) + (w.recipe || 0) * (pr[d.id]?.s ?? 0), photo: V.photos.items[pp[d.id].r] };
+    });
+  };
+  /* 搜尋頁的照片分數 = 照片分類層的機率（最高的當 1）+ 0.1 × 外觀分數（換算成 0～1）。
+   * 機率決定「照片是哪道菜」，但集中在前幾名；後面的名次靠外觀分數排。沒有分類層就只用外觀分數。
+   * 離線評估（684 組文字＋照片、查詢照片不參與訓練）：只有照片時 Top-1 0.374 → 0.457、Top-5 0.699 → 0.770；
+   * 文字＋照片的綜合 nDCG@10 0.659 → 0.686。純機率的綜合分數略高（0.691），但第 2～12 名同分類比例會下降。 */
+  const CLF_VIS = 0.1;
+  T.photoScores = async (vec) => {
+    const base = await T.imageScores(vec); if (!base) return null;
+    const prob = await T.photoProbs(vec);
+    const has = base.filter((x) => x.photo).map((x) => x.s), lo = Math.min(...has), hi = Math.max(...has);
+    const top = prob ? Math.max(...Object.values(prob)) : 1;
+    return base.map((x, i) => {
+      if (!x.photo) return { ...x, vis: 0, prob: null };
+      const vis = (x.s - lo) / ((hi - lo) || 1), p = prob ? prob[DATA.dishes[i].id] ?? 0 : null;
+      return { ...x, s: p == null ? vis : p / top + CLF_VIS * vis, vis, prob: p };
     });
   };
   /* 外觀相似的清單：只看照片時，顏色、碗盤相近的料理（牛汶水 → 珍珠奶茶、四神湯）容易排在前面。
