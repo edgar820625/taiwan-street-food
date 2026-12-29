@@ -544,9 +544,13 @@
       return keys.some((r) => r.url.includes('/models/' + CLIP_ID + '/') && r.url.includes('vision_model'));
     } catch (e) { return false; }
   };
-  const loadClip = (onStatus = () => {}) => {
+  // 進度一律送給最後一個呼叫的人：背景預載或上一張照片還在下載時換照片，畫面也看得到進度
+  let clipSay = () => {}, clipLast = null;
+  const loadClip = (say) => {
     if (CLIP) return Promise.resolve(CLIP);
-    if (clipLoading) return clipLoading;
+    if (say) clipSay = say;
+    if (clipLoading) { if (clipLast) clipSay(...clipLast); return clipLoading; }
+    const onStatus = (msg, pct) => { clipLast = [msg, pct]; clipSay(msg, pct); };
     clipLoading = (async () => {
       const cached = await T.clipCached();
       onStatus(cached ? '正在從瀏覽器快取載入 CLIP 模型（不需重新下載）…' : '第一次使用，正在下載 CLIP 模型（約 90 MB，之後會存在瀏覽器裡）…');
@@ -562,7 +566,7 @@
         prog[e.file] = [e.loaded, e.total];
         const [l, t] = Object.values(prog).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
         if (t < 1048576) return;   // 還不知道檔案大小時，維持原本的「正在下載」說明
-        onStatus(`第一次使用，正在下載 CLIP 模型… ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB（之後會存在瀏覽器裡）`);
+        onStatus(`第一次使用，正在下載 CLIP 模型… ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB（之後會存在瀏覽器裡）`, Math.min(100, Math.round(l / t * 100)));
       };
       try {
         if (!tf) throw new Error('transformers.js 無法載入');
@@ -575,7 +579,7 @@
         CLIP = { tf, proc: await tf.AutoProcessor.from_pretrained(CLIP_ID, { progress_callback }),
           model: await tf.CLIPVisionModelWithProjection.from_pretrained(CLIP_ID, { dtype: 'q8', progress_callback }) };
         return CLIP;
-      } catch (e) { clipLoading = null; const err = new Error('CLIP 模型下載失敗：' + e.message); err.code = 'model'; throw err; }
+      } catch (e) { clipLoading = null; clipLast = null; const err = new Error('CLIP 模型下載失敗：' + e.message); err.code = 'model'; throw err; }
     })();
     return clipLoading;
   };
@@ -587,7 +591,7 @@
     if (!CLIP) await loadClip(onStatus);
     onStatus('正在分析照片…');
     const url = URL.createObjectURL(file);
-    const img = await CLIP.tf.RawImage.fromURL(url);
+    const img = await CLIP.tf.RawImage.fromURL(url).finally(() => URL.revokeObjectURL(url));
     const { image_embeds } = await CLIP.model(await CLIP.proc(img));
     const v = Array.from(image_embeds.data); const n = Math.hypot(...v) || 1;
     return v.map((x) => x / n);
